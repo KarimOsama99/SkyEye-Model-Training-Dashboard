@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
+<title>SKY // EYE — Movement</title>
+<link rel="stylesheet" href="skyeye.css">
+</head>
+<body>
+<header class="sky-header"><div class="sky-header-in">
+  <a href="/" class="sky-logo"><span class="sky-logo-icon"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="7.5" stroke="#ff2a6d" stroke-width="1.6"/><circle cx="16" cy="16" r="3" fill="#00e5ff"/><path d="M4 16C4 16 9 8 16 8C23 8 28 16 28 16" stroke="#ff2a6d" stroke-width="1.3" stroke-linecap="round"/><path d="M4 16C4 16 9 24 16 24C23 24 28 16 28 16" stroke="#ff2a6d" stroke-width="1.3" stroke-linecap="round" opacity=".5"/></svg></span>SkyEye<span class="sky-logo-badge">Dense pose</span></a>
+  <nav class="sky-nav"><a href="/" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M2 12h4l3 9L15 3l3 9h4"/></svg>Signals</a><a href="/room.html" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>Room map</a><a href="/movement.html" class="sky-nav-link active"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M7 9a3 3 0 0 0 0 5M17 9a3 3 0 0 1 0 5M12 8v8M9 12H6M18 12h-3M9 18h6"/></svg>Movement</a><a href="/identity.html" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Z"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>Identity</a></nav>
+  <div class="sky-telemetry"><div class="sky-badge"><span class="sky-pulse-dot"></span>AI fusion active</div></div>
+</div></header>
+<main class="page">
+<div class="page-head"><div><h1>Pose &amp; activity classifier</h1><p>The camera acts as teacher; the WiFi convolutional classifier (student) learns to recognise the same activity from RF alone.</p></div></div>
+<div class="move-grid">
+  <div class="sky-card cam-card" id="cam">
+    <div class="cam-overlay-tag">Teacher: <b id="cam-l">--</b></div>
+    <div class="cam-status-tag" id="cam-status">Initialising pose model…</div>
+    <div class="cam-viewport">
+      <video id="video" autoplay playsinline muted></video><canvas id="skel"></canvas>
+      <div class="covered-msg"><div class="covered-badge">Camera covered · RF only</div><div class="covered-sub">Classifying posture from WiFi carrier disturbance alone</div></div>
+    </div>
+    <div id="banner"><b id="bn-n">5</b><span id="bn-t"></span><i id="bn-c"></i></div>
+  </div>
+  <div class="sky-card wifi-card">
+    <div><div class="wifi-head-label">WiFi inference (RF multipath only)</div><div id="ans" class="unsure">--</div><div id="ans-s">AWAITING TRAINING</div><div id="bars"></div><div id="verdict"></div></div>
+    <div id="agree"></div>
+  </div>
+</div>
+<div class="sky-card controls-hub" id="panel">
+  <button class="sky-btn sky-btn-red" id="rec-train">Record training <small>3 rounds · ~9 min</small></button>
+  <button class="sky-btn sky-btn-cyan" id="rec-test">Record test <small>1 round</small></button>
+  <button class="sky-btn" id="cover">Cover camera (RF only)</button>
+  <button class="sky-btn" id="checkbtn">Validate data</button>
+  <button class="sky-btn" id="clear">Purge</button>
+  <div id="score"></div><div id="counts"></div>
+</div>
+<div id="overlay"><div class="overlay-content"><b id="ov-n">5</b><span id="ov-t"></span><em id="ov-h"></em><i id="ov-c"></i></div></div>
+<div id="summary" title="Click anywhere to close"></div><div id="check"></div><div id="warn"></div>
+<footer class="sky-footer"><div>SkyEye · WiFi DensePose &amp; gesture recognition</div><div class="sky-footer-links"><a href="/">Signals</a><a href="/room.html">Room map</a><span>MediaPipe Tasks Vision 0.10.14</span></div></footer>
+</main>
+<script type="module">
+import { PoseLandmarker, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
+
+const $ = s => document.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const TAB = Math.random().toString(36).slice(2);
+
+const MOVES = [
+  { label: "nobody",   name: "Nobody",    secs: 15, lead: 8, go: "Step out of camera's view", hint: "Leave the living room" },
+  { label: "standing", name: "Standing",  secs: 15, lead: 5, go: "Stand still",              hint: "Face the camera, whole body in view" },
+  { label: "walking",  name: "Walking",   secs: 20, lead: 5, go: "Walk around",              hint: "Back and forth across the room, normal pace" },
+  { label: "squatting",name: "Squatting", secs: 20, lead: 5, go: "Perform squats",           hint: "Steady squats, whole body in view" },
+  { label: "jumping",  name: "Jumping",   secs: 15, lead: 5, go: "Jump on the spot",         hint: "Jumping jacks or small jumps" },
+  { label: "spinning", name: "Spinning",  secs: 15, lead: 5, go: "Spin slowly",              hint: "Keep turning in place, about 1 turn per 2–3s" },
+  { label: "sitting",  name: "Sitting",   secs: 20, lead: 6, go: "Sit down",                 hint: "On a chair or the couch, still in view" },
+  { label: "waving",   name: "Waving",    secs: 15, lead: 5, go: "Wave arms",                hint: "Standing, hands above shoulders" },
+];
+const NAME = Object.fromEntries(MOVES.map(m => [m.label, m.name]));
+
+$("#bars").innerHTML = MOVES.map(m => `
+  <div class="row" data-l="${m.label}">
+    <div class="n">${m.name}</div>
+    <div class="t"><div class="f"></div></div>
+    <div class="v">--%</div>
+  </div>
+`).join("");
+
+/* Camera & MediaPipe Pose */
+const video = $("#video"), skel = $("#skel");
+let landmarker = null, lastSent = 0, camLabel = "--";
+const hist = [];
+const P = { NOSE: 0, LEYE: 2, REYE: 5, LS: 11, RS: 12, LW: 15, RW: 16, LH: 23, RH: 24, LK: 25, RK: 26, LA: 27, RA: 28 };
+const BONES = [[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+
+function angle(a, b, c) {
+  const v1 = [a.x - b.x, a.y - b.y], v2 = [c.x - b.x, c.y - b.y];
+  const d = Math.hypot(...v1) * Math.hypot(...v2) || 1;
+  return Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / d))) * 180 / Math.PI;
+}
+const vis = (l, i, th = 0.5) => (l[i].visibility ?? 1) > th;
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const span = a => a.length ? Math.max(...a) - Math.min(...a) : 0;
+const std = a => {
+  if (!a.length) return 0;
+  const m = a.reduce((x, y) => x + y, 0) / a.length;
+  return Math.sqrt(a.reduce((x, y) => x + (y - m) ** 2, 0) / a.length);
+};
+const median = a => {
+  const b = [...a].sort((x, y) => x - y);
+  return b.length ? b[b.length >> 1] : 0;
+};
+
+let thighBase = null;
+
+function classify(now) {
+  const H = hist.filter(h => now - h.t < 1560), HL = hist.filter(h => now - h.t < 2560);
+  if (H.length < 8) return "unsure";
+  const seen = H.filter(h => h.present), P_ = H.filter(h => h.present2);
+  if (seen.length < H.length * 0.3) return "nobody";
+  if (seen.length < H.length * 0.7) return "unsure";
+  if (P_.length < H.length * 0.6) return "unsure";
+
+  const torso = median(P_.map(h => h.torso)), xs = P_.map(h => h.hip.x), ys = P_.map(h => h.hip.y);
+  const dt = (P_[P_.length - 1].t - P_[0].t) / 1000 || 1.5;
+  const hSpeed = Math.abs(xs[xs.length - 1] - xs[0]) / torso / dt + span(xs) / torso * 0.5;
+  const scaleChange = span(P_.map(h => h.torso)) / torso, vStd = std(ys) / torso, vSpan = span(ys) / torso;
+  const th = P_.map(h => h.thigh).filter(v => v != null), k2 = P_.map(h => h.knee2).filter(v => v != null);
+  const comp = th.length && thighBase ? Math.min(...th) / thighBase : null;
+  const armsUp = P_.filter(h => h.wristsUp).length / P_.length;
+  const L2 = HL.filter(h => h.present2), sw = L2.map(h => h.shW), swMed = median(sw);
+  let crossings = 0;
+  for (let i = 1; i < sw.length; i++) if (Math.sign(sw[i] - swMed) !== Math.sign(sw[i - 1] - swMed)) crossings++;
+  const stillPlace = L2.length > 6 && span(L2.map(h => h.hip.x)) / torso < 1.0 && span(L2.map(h => h.torso)) / median(L2.map(h => h.torso)) < 0.25;
+  const hp = P_.map(h => h.hipPx), approach = span(hp) / median(hp) > 0.3;
+  const legsStraight = comp == null || comp > 0.8;
+
+  let lab = "unsure";
+  if (hSpeed > 0.9 || (approach && scaleChange > 0.2) || (scaleChange > 0.35 && legsStraight)) lab = "walking";
+  else if (sw.length > 6 && span(sw) > 0.3 && crossings >= 3 && stillPlace) lab = "spinning";
+  else if (comp != null && comp < 0.75 && vSpan > 0.12 && !approach) lab = "squatting";
+  else if (comp != null && comp < 0.65 && vSpan <= 0.12) lab = "sitting";
+  else if (k2.length && Math.min(...k2) < 110 && vStd < 0.05) lab = "sitting";
+  else if (vSpan > 0.2) lab = comp != null && comp < 0.85 ? "squatting" : "jumping";
+  else if (vStd > 0.08) lab = "jumping";
+  else if (armsUp > 0.4) lab = "waving";
+  else if (vStd < 0.05 && k2.length >= P_.length * 0.5) lab = "standing";
+
+  if (lab === "standing" && th.length) {
+    const m = median(th);
+    thighBase = thighBase == null ? m : 0.95 * thighBase + 0.05 * m;
+  }
+  return lab;
+}
+
+let lastSample = -1e9;
+function onFrame(lm, now) {
+  if (now - lastSample >= 120) {
+    lastSample = now;
+    if (!lm) {
+      hist.push({ t: now, present: false, present2: false });
+    } else {
+      const present = vis(lm, P.LS) && vis(lm, P.RS) && vis(lm, P.LH) && vis(lm, P.RH);
+      const present2 = (vis(lm, P.LS, .4) || vis(lm, P.RS, .4)) && (vis(lm, P.LH, .4) || vis(lm, P.RH, .4));
+      const sh = mid(lm[P.LS], lm[P.RS]), hip = mid(lm[P.LH], lm[P.RH]);
+      const torso = Math.hypot(sh.x - hip.x, sh.y - hip.y) || 1e-3;
+      const legs = [[P.LH, P.LK, P.LA], [P.RH, P.RK, P.RA]].filter(([h, k]) => vis(lm, h, .4) && vis(lm, k, .25));
+      hist.push({
+        t: now, present, present2, hip, torso,
+        knee2: legs.length ? Math.min(...legs.map(([h, k, a]) => angle(lm[h], lm[k], lm[a]))) : null,
+        thigh: legs.length ? Math.min(...legs.map(([h, k]) => Math.abs(lm[k].y - lm[h].y))) / torso : null,
+        shW: Math.abs(lm[P.LS].x - lm[P.RS].x) / torso,
+        hipPx: Math.abs(lm[P.LH].x - lm[P.RH].x) + 1e-4,
+        wristsUp: (vis(lm, P.LW) && lm[P.LW].y < lm[P.LS].y - 0.1 * torso) || (vis(lm, P.RW) && lm[P.RW].y < lm[P.RS].y - 0.1 * torso)
+      });
+    }
+    while (hist.length && now - hist[0].t > 3000) hist.shift();
+    camLabel = classify(now);
+    $("#cam-l").textContent = camLabel === "unsure" ? "NOT SURE" : (NAME[camLabel] || camLabel).toUpperCase();
+  }
+  if (now - lastSent > 100) {
+    lastSent = now;
+    fetch("/api/pose", { method: "POST", body: JSON.stringify({ label: camLabel, tab: TAB }) }).catch(() => {});
+  }
+}
+
+function drawSkeleton(lm) {
+  const c = skel, ctx = c.getContext("2d");
+  c.width = video.videoWidth || 640;
+  c.height = video.videoHeight || 480;
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (!lm) return;
+
+  ctx.strokeStyle = "rgba(0, 229, 255, 0.85)";
+  ctx.fillStyle = "#ff2a6d";
+  ctx.lineWidth = 3.5;
+  ctx.lineCap = "round";
+  
+  for (const [a, b] of BONES) {
+    if (!vis(lm, a) || !vis(lm, b)) continue;
+    ctx.beginPath();
+    ctx.moveTo(lm[a].x * c.width, lm[a].y * c.height);
+    ctx.lineTo(lm[b].x * c.width, lm[b].y * c.height);
+    ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+
+  for (const i of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+    if (vis(lm, i)) {
+      ctx.beginPath();
+      ctx.arc(lm[i].x * c.width, lm[i].y * c.height, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+async function startCamera() {
+  try {
+    const fs = await FilesetResolver.forVisionTasks(new URL("./vendor/mediapipe/wasm", location.href).href);
+    landmarker = await PoseLandmarker.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: "./vendor/mediapipe/pose_landmarker_full.task", delegate: "GPU" },
+      runningMode: "VIDEO", numPoses: 1,
+    });
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: false });
+    await video.play();
+    $("#cam-status").textContent = "AI POSE LOCKED (GPU)";
+    let lastT = -1;
+    const tick = () => {
+      const now = performance.now();
+      if (video.readyState >= 2 && video.currentTime !== lastT) {
+        lastT = video.currentTime;
+        const res = landmarker.detectForVideo(video, now);
+        const lm = res.landmarks && res.landmarks[0];
+        drawSkeleton(lm);
+        onFrame(lm, now);
+      }
+      requestAnimationFrame(tick);
+    };
+    tick();
+  } catch (e) {
+    $("#cam-status").textContent = "CAMERA ERROR: " + e.message;
+    console.error(e);
+  }
+}
+startCamera();
+
+/* Guided Recording */
+let busy = false, abort = false, wifiBest = null, tally = {};
+
+function show(session, n, title, cam) {
+  if (session === "test") {
+    $("#banner").classList.add("on");
+    $("#bn-n").textContent = n;
+    $("#bn-t").textContent = title;
+    $("#bn-c").innerHTML = cam;
+  } else {
+    $("#overlay").classList.add("on");
+    $("#ov-n").textContent = n;
+    $("#ov-t").textContent = title;
+    $("#ov-c").innerHTML = cam;
+  }
+}
+
+async function segment(m, session, rnd, rounds) {
+  $("#ov-h").textContent = m.hint;
+  const tag = `${session === "train" ? "TRAINING" : "EVALUATION"} · ROUND ${rnd}/${rounds}`;
+  for (let i = m.lead; i > 0 && !abort; i--) {
+    show(session, i, m.go, `${tag}<br>NEXT: ${m.name.toUpperCase()}`);
+    await sleep(1000);
+  }
+  if (abort) return false;
+
+  const r = await fetch("/api/move/rec", { method: "POST", body: JSON.stringify({ on: true, session, round: rnd }) }).then(r => r.json());
+  if (!r.ok) { show(session, "!", r.error, ""); await sleep(3500); return false; }
+
+  let hit = 0, n = 0;
+  for (let i = m.secs; i > 0 && !abort; i--) {
+    const seen = camLabel === "unsure" ? "NOT SURE" : (NAME[camLabel] || camLabel).toUpperCase();
+    const saved = recInfo ? recInfo.n : 0, waited = m.secs - i;
+    const savedTxt = waited >= 4 && saved === 0 ? `<span style="color:var(--red)">NOTHING SAVED YET — CHECK RF LINKS</span>` : `SAVED: ${saved} WINDOWS`;
+    show(session, i, session === "test" ? m.go : `RECORDING · ${m.name.toUpperCase()}`,
+      (camLabel === m.label ? `CAMERA SEES: ${seen} ✓` : `<span style="color:var(--amber)">CAMERA SEES: ${seen}</span>`) + `<br>${savedTxt}`);
+    if (session === "test" && m.secs - i >= 3 && camLabel !== "unsure") {
+      n++;
+      hit += wifiBest === camLabel;
+    }
+    await sleep(1000);
+  }
+  await fetch("/api/move/rec", { method: "POST", body: JSON.stringify({ on: false }) });
+
+  if (session === "test" && n) {
+    tally[m.label] = [hit, n];
+    const v = $("#verdict"), pc = Math.round(100 * hit / n);
+    v.innerHTML = `${m.name.toUpperCase()}: WIFI GOT IT <span style="color:${pc >= 50 ? "var(--cyan)" : "var(--amber)"}">${pc}%</span> OF TIME`;
+    v.classList.add("on");
+    setTimeout(() => v.classList.remove("on"), 4000);
+  }
+  return !abort;
+}
+
+function summary() {
+  const rows = MOVES.filter(m => tally[m.label]);
+  if (!rows.length) return;
+  const H = rows.reduce((a, m) => a + tally[m.label][0], 0), N = rows.reduce((a, m) => a + tally[m.label][1], 0);
+  $("#summary").innerHTML = `<h3>TEST EVALUATION RUN · WIFI ALONE</h3><div class="big">${Math.round(100 * H / N)}%</div>
+    <div class="sub">Across ${N} test seconds · Random chance: ${Math.round(100 / MOVES.length)}%</div>` +
+    rows.map(m => {
+      const [h, n] = tally[m.label], pc = Math.round(100 * h / n);
+      return `<div class="r"><div>${m.name.toUpperCase()}</div><div class="t"><div class="f" style="width:${pc}%"></div></div><div class="v">${pc}%</div></div>`;
+    }).join("");
+  $("#summary").classList.add("on");
+}
+$("#summary").onclick = () => $("#summary").classList.remove("on");
+
+let lastCounts = {};
+function trainingCheck() {
+  const c = lastCounts.train || {};
+  const rows = MOVES.map(m => {
+    const n = c[m.label] || 0, need = Math.round(2 * m.secs * 2 * 0.8);
+    return { m, n, need, ok: n >= need };
+  });
+
+  $("#check").innerHTML = `<button class="close" id="ck-x">&times; CLOSE</button><h3>TRAINING DATA VALIDATION</h3>
+    <p>${rows.every(r => r.ok) ? "Matrix satisfied! Every movement has sufficient windows." : "Top up short movements — click below to record that specific activity."}</p>` +
+    rows.map(r => `
+      <div class="r">
+        <div>${r.m.name.toUpperCase()}</div>
+        <div class="t"><div class="f" style="width:${Math.min(100, 100 * r.n / r.need)}%;background:${r.ok ? "var(--cyan)" : "var(--amber)"}"></div></div>
+        <div class="v">${r.n} / ${r.need}</div>
+        <div>${r.ok ? "<span style='color:var(--cyan)'>READY ✓</span>" : `<button data-l="${r.m.label}">+ TOP UP</button>`}</div>
+      </div>
+    `).join("");
+
+  $("#check").classList.add("on");
+  $("#ck-x").onclick = () => $("#check").classList.remove("on");
+  $("#check").querySelectorAll("button[data-l]").forEach(b => b.onclick = async () => {
+    if (busy) return;
+    $("#check").classList.remove("on");
+    busy = true; abort = false;
+    const m = MOVES.find(x => x.label === b.dataset.l);
+    await segment(m, "train", 10 + Math.floor(Math.random() * 1000), 1);
+    await fetch("/api/move/rec", { method: "POST", body: JSON.stringify({ on: false }) });
+    $("#overlay").classList.remove("on");
+    busy = false;
+    setTimeout(trainingCheck, 1200);
+  });
+}
+$("#checkbtn").onclick = trainingCheck;
+
+async function run(session, rounds) {
+  if (busy) return;
+  busy = true; abort = false; tally = {};
+  $("#summary").classList.remove("on");
+  outer: for (let rnd = 1; rnd <= rounds; rnd++) {
+    for (const m of MOVES) {
+      if (!await segment(m, session, rnd, rounds)) break outer;
+    }
+  }
+  await fetch("/api/move/rec", { method: "POST", body: JSON.stringify({ on: false }) });
+  $("#overlay").classList.remove("on");
+  $("#banner").classList.remove("on");
+  busy = false;
+  if (session === "test" && !abort) summary();
+  if (session === "train") setTimeout(trainingCheck, 1200);
+}
+
+$("#rec-train").onclick = () => run("train", 3);
+$("#rec-test").onclick = () => run("test", 1);
+$("#clear").onclick = () => { if (!busy) fetch("/api/move/clear", { method: "POST", body: "{}" }); };
+$("#cover").onclick = () => {
+  const on = $("#cam").classList.toggle("covered");
+  $("#cover").classList.toggle("on", on);
+  $("#cover").textContent = on ? "Show camera" : "Cover camera (RF only)";
+};
+window.addEventListener("keydown", e => { if (e.key === "Escape") abort = true; });
+
+/* Live WiFi Predictions Stream */
+let recInfo = null;
+let multiSince = 0;
+const es = new EventSource("/stream");
+es.onmessage = ev => {
+  const d = JSON.parse(ev.data), m = d.move, e = d.move_est;
+  recInfo = m.recording;
+  lastCounts = m.counts || {};
+
+  if (d.cam.tabs > 1) { multiSince = multiSince || Date.now(); } else multiSince = 0;
+  const warn = multiSince && Date.now() - multiSince > 4000 ? "Warning: Multiple movement tabs open sending conflicting camera poses."
+    : (busy && Object.values(d.links || {}).filter(l => l.pps >= 3).length < 3 ? "Notice: Fewer than 3 RF links streaming." : "");
+  $("#warn").textContent = warn;
+  $("#warn").classList.toggle("on", !!warn);
+
+  const nLabels = Object.keys((m.counts && m.counts.train) || {}).length;
+  const t = m.test;
+  $("#score").innerHTML = !m.trained ? "<b>STATUS:</b> UNTRAINED" :
+    (t ? `TEST ACCURACY: <b>${Math.round(100 * t.acc)}%</b> (${t.n}w · chance ${Math.round(100 / Math.max(2, nLabels))}%)` : "STATUS: TRAINED · TEST PENDING")
+    + (m.lor != null ? `<br>CROSS-ROUND: ${Math.round(100 * m.lor)}%` : "") + `<br>RF LINKS: ${(m.ids || []).length}`;
+
+  const fmt = c => Object.entries(c || {}).map(([l, n]) => `${(NAME[l] || l).toUpperCase()}: ${n}`).join(" · ");
+  $("#counts").innerHTML = m.counts && Object.keys(m.counts).length ? `SAMPLE WINDOWS: ${fmt(m.counts.train) || "NONE"}` : "";
+
+  if (!m.trained || !e || !e.probs) {
+    $("#ans").textContent = "--";
+    $("#ans").className = "unsure";
+    $("#ans-s").textContent = !m.trained ? "AWAITING TRAINING" : (e && e.status) || "";
+    $("#agree").textContent = "";
+    return;
+  }
+
+  const sure = e.status === "ok";
+  wifiBest = sure ? e.best : null;
+  $("#ans").textContent = sure ? (NAME[e.best] || e.best).toUpperCase() : "PROBING...";
+  $("#ans").className = sure ? "" : "unsure";
+  $("#ans-s").textContent = `${Math.round(100 * e.confidence)}% CONFIDENCE${sure ? "" : " · LIKELY " + (NAME[e.best] || e.best).toUpperCase()}`;
+
+  document.querySelectorAll(".row").forEach(row => {
+    const p = (e.probs || {})[row.dataset.l] || 0;
+    row.style.display = row.dataset.l in e.probs ? "" : "none";
+    row.querySelector(".f").style.width = (100 * p) + "%";
+    row.querySelector(".v").textContent = Math.round(100 * p) + "%";
+    row.classList.toggle("top", row.dataset.l === e.best);
+  });
+
+  $("#agree").innerHTML = e.agree != null ? `AI CONVERGENCE: <b>${Math.round(100 * e.agree)}%</b> MATCH` : "";
+};
+</script>
+</body>
+</html>

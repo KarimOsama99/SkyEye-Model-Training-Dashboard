@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
+<title>SKY // EYE — Identity &amp; Security</title>
+<link rel="stylesheet" href="skyeye.css">
+<style>
+.id-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.id-stat{padding:14px 16px}
+.id-stat .lbl{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink-3);text-transform:uppercase}
+.id-stat .val{font:600 22px/1.25 var(--font-mono);margin-top:6px;color:var(--accent);word-break:break-word}
+.id-stat.alarm .val{color:var(--red)}
+.id-stat.warn .val{color:var(--amber)}
+.id-stat.muted .val{color:var(--ink-2)}
+.id-main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}
+.id-pad{padding:18px;display:flex;flex-direction:column;gap:14px}
+.zone-nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.znode{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2)}
+.znode-head{display:flex;align-items:center;gap:8px;font:600 12px var(--font-mono)}
+.znode-dot{width:9px;height:9px;border-radius:50%;background:var(--node-col,var(--accent))}
+.znode-who{font:600 15px var(--font-ui);margin-top:6px;color:var(--ink)}
+.znode-meta{font:400 11px var(--font-mono);color:var(--ink-2);margin-top:2px}
+.log-box{max-height:220px;overflow:auto;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#0b0d11;font:400 12px/1.6 var(--font-mono);color:var(--ink-2)}
+.log-box div{border-bottom:1px solid rgba(255,255,255,.04);padding:2px 0}
+.log-box div:first-child{color:var(--accent)}
+.id-cfg-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;width:100%}
+.sky-input{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line-2);background:var(--bg);color:var(--ink);font:500 13px var(--font-ui);min-width:220px}
+.sky-select{min-height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--line-2);background:var(--bg);color:var(--ink);font:500 13px var(--font-mono)}
+.chk-lbl{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--ink-2);cursor:pointer}
+.phase-pills{display:flex;flex-wrap:wrap;gap:6px;width:100%;padding-top:10px;border-top:1px solid var(--line)}
+.gate-pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);font:500 12px var(--font-mono);color:var(--ink-2)}
+.gate-pill.ok{border-color:rgba(0,229,255,.45);color:var(--accent)}
+.gate-pill.bad{border-color:rgba(255,42,109,.5);color:var(--red)}
+.metrics-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.m-chip{padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2)}
+.m-chip .k{font-size:11px;color:var(--ink-3)}
+.m-chip .v{font:600 15px var(--font-mono);color:var(--ink);margin-top:2px}
+.timing-card{padding:0;overflow:hidden}
+.timing-card>summary{display:flex;align-items:center;gap:14px;padding:14px 18px;cursor:pointer;list-style:none}
+.timing-card>summary::-webkit-details-marker{display:none}
+.timing-card>summary::before{content:"▸";color:var(--accent);font-size:12px}
+.timing-card[open]>summary::before{content:"▾"}
+.timing-title{font:600 14px var(--font-ui);color:var(--ink)}
+.timing-sum{font:500 12px var(--font-mono);color:var(--accent)}
+.timing-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;padding:0 18px 14px}
+.timing-group h4{margin:0 0 8px;font:600 11px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.timing-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 0}
+.timing-name{font-size:12px;color:var(--ink-2)}
+.timing-num{min-height:30px;width:96px;min-width:96px;text-align:right;font:500 12px var(--font-mono);padding:0 8px}
+.timing-foot{display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
+.timing-msg{font:500 12px var(--font-mono);color:var(--ink-2);flex:1}
+.stale-banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-radius:10px;border:1px solid rgba(255,211,25,.45);background:rgba(255,211,25,.08);font-size:13px;color:var(--ink)}
+.stale-banner b{color:#ffd319}
+</style>
+</head>
+<body>
+<header class="sky-header"><div class="sky-header-in">
+  <a href="/" class="sky-logo"><span class="sky-logo-icon"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="7.5" stroke="#ff2a6d" stroke-width="1.6"/><circle cx="16" cy="16" r="3" fill="#00e5ff"/><path d="M4 16C4 16 9 8 16 8C23 8 28 16 28 16" stroke="#ff2a6d" stroke-width="1.3" stroke-linecap="round"/><path d="M4 16C4 16 9 24 16 24C23 24 28 16 28 16" stroke="#ff2a6d" stroke-width="1.3" stroke-linecap="round" opacity=".5"/></svg></span>SkyEye<span class="sky-logo-badge">Identity RF</span></a>
+  <nav class="sky-nav">
+    <a href="/" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M2 12h4l3 9L15 3l3 9h4"/></svg>Signals</a>
+    <a href="/room.html" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>Room map</a>
+    <a href="/movement.html" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M7 9a3 3 0 0 0 0 5M17 9a3 3 0 0 1 0 5M12 8v8M9 12H6M18 12h-3M9 18h6"/></svg>Movement</a>
+    <a href="/identity.html" class="sky-nav-link active"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Z"/><path d="M4 20a8 8 0 0 1 16 0"/><path d="M19 8l2 2 4-4"/></svg>Identity</a>
+  </nav>
+  <div class="sky-telemetry"><div class="sky-badge"><span class="sky-pulse-dot"></span><span id="id-status">Waiting for links…</span></div></div>
+</div></header>
+
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1>Person Identification &amp; Co-Presence</h1>
+      <p>Multi-link Random Forest + Centroid Distance Gate across your 3 ESP32-S3 nodes: recognises registered people, simultaneous presence, and triggers the board LED alarm for strangers.</p>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="sky-btn" id="btn-test-led">Test LED Alarm</button>
+      <button class="sky-btn" id="btn-reset-cnt">Reset Counters</button>
+    </div>
+  </div>
+
+  <div class="id-cards">
+    <div class="sky-card id-stat" id="card-zone"><div class="lbl">Zone status</div><div class="val" id="v-zone">STANDBY</div></div>
+    <div class="sky-card id-stat muted" id="card-act"><div class="lbl">Human activity</div><div class="val" id="v-act">EMPTY</div></div>
+    <div class="sky-card id-stat" id="card-who"><div class="lbl">Who is it</div><div class="val" id="v-who">-</div></div>
+    <div class="sky-card id-stat muted"><div class="lbl">Entries</div><div class="val" id="v-entries">0</div></div>
+    <div class="sky-card id-stat muted" id="card-strangers"><div class="lbl">Stranger alerts</div><div class="val" id="v-strangers">0</div></div>
+    <div class="sky-card id-stat muted" id="card-alarm"><div class="lbl">Board LED alarm</div><div class="val" id="v-alarm">OFF</div></div>
+  </div>
+
+  <div class="id-main">
+    <div class="sky-card id-pad">
+      <div class="sky-card-head" style="padding:0 0 10px 0">
+        <div>
+          <div style="font-weight:600;font-size:15px">Identity Model Scores &amp; Spatial Zones</div>
+          <div style="font-size:12px;color:var(--ink-2)">Random Forest vote shares + normalized centroid distance gate</div>
+        </div>
+        <div class="gate-pill" id="gate-pill">Gate: --</div>
+      </div>
+      <div id="id-bars"></div>
+      <div style="border-top:1px solid var(--line);padding-top:12px">
+        <div style="font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:8px">Per-Node Local Attribution (useful when 2 people are separated across the room)</div>
+        <div class="zone-nodes" id="zone-nodes"></div>
+      </div>
+    </div>
+
+    <div class="sky-card id-pad">
+      <div class="sky-card-head" style="padding:0 0 10px 0">
+        <div>
+          <div style="font-weight:600;font-size:15px">Security Event Log &amp; Validation Metrics</div>
+          <div style="font-size:12px;color:var(--ink-2)" id="cal-summary">Not calibrated yet</div>
+        </div>
+      </div>
+      <div class="metrics-grid" id="metrics-grid"></div>
+      <div class="log-box" id="event-log"><div>Waiting for calibration…</div></div>
+    </div>
+  </div>
+
+  <details class="sky-card timing-card" id="timing-card">
+    <summary>
+      <span class="timing-title">Timing &amp; response</span>
+      <span class="timing-sum" id="timing-summary">loading…</span>
+    </summary>
+    <div class="timing-groups" id="timing-groups"></div>
+    <div class="timing-foot">
+      <span class="timing-msg" id="timing-msg"></span>
+      <button class="sky-btn sky-btn-cyan" id="btn-timing-apply">Apply live</button>
+      <button class="sky-btn" id="btn-timing-reset">Defaults</button>
+    </div>
+  </details>
+
+  <div id="stale-banner" class="stale-banner" hidden>
+    <b>Timing changed — retrain required.</b>
+    <span>Recordings are kept; run a calibration session to rebuild the model.</span>
+  </div>
+
+  <div class="sky-card controls-hub">
+    <div class="id-cfg-row">
+      <label style="font-size:12px;color:var(--ink-2)">People (comma-separated):</label>
+      <input class="sky-input" id="people-in" value="Ahmed, Mohamed" placeholder="Ahmed, Mohamed">
+      <button class="sky-btn" id="btn-save-people">Save Names</button>
+      <label class="chk-lbl"><input type="checkbox" id="chk-both" checked> Include BOTH together</label>
+      <button class="sky-btn sky-btn-cyan" id="btn-guided" style="margin-left:auto">Guided Calibration</button>
+      <button class="sky-btn" id="btn-backup">Backup now</button>
+      <button class="sky-btn" id="btn-undo">Undo Last</button>
+      <button class="sky-btn sky-btn-red" id="btn-clear">Clear All</button>
+    </div>
+    <div class="phase-pills" id="person-cal"></div>
+    <div class="phase-pills" id="quick-phases"></div>
+    <div id="counts"></div>
+  </div>
+
+  <div id="overlay"><div class="overlay-content"><b id="ov-n">5</b><span id="ov-t"></span><em id="ov-h"></em><i id="ov-c"></i><div style="margin-top:14px"><button class="sky-btn" id="ov-abort">Stop (Esc)</button></div></div></div>
+  <div id="warn"></div>
+  <footer class="sky-footer"><div>SkyEye · ESP32-S3 Identity &amp; Co-Presence</div><div class="sky-footer-links"><a href="/">Signals</a><a href="/room.html">Room map</a><a href="/movement.html">Movement</a><span>UDP 5005 + LED 5006</span></div></footer>
+</main>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const HEX = {red:"#ff2a6d",green:"#00e5ff",blue:"#7c6cff",yellow:"#ffd319",magenta:"#ff6ec7",cyan:"#5ef2ff",white:"#e8eaee"};
+
+let CFG_BOARDS = [];
+let LAST_ID = null;
+let abortCal = false;
+
+fetch("/api/config").then(r => r.json()).then(c => {
+  CFG_BOARDS = c.boards || [];
+});
+
+async function post(url, body = {}) {
+  const r = await fetch(url, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
+  return r.json();
+}
+
+function showWarn(msg) {
+  const w = $("#warn");
+  w.textContent = msg;
+  w.classList.add("on");
+  setTimeout(() => w.classList.remove("on"), 3500);
+}
+
+$("#btn-test-led").onclick = () => post("/api/identity/test_alarm", { seconds: 4 });
+$("#btn-reset-cnt").onclick = () => post("/api/identity/reset");
+$("#btn-undo").onclick = () => post("/api/identity/undo");
+$("#btn-clear").onclick = () => post("/api/identity/clear");
+$("#ov-abort").onclick = () => { abortCal = true; post("/api/identity/cancel"); $("#overlay").classList.remove("on"); };
+window.addEventListener("keydown", e => {
+  if (e.key === "Escape") { abortCal = true; post("/api/identity/cancel"); $("#overlay").classList.remove("on"); }
+});
+
+$("#btn-save-people").onclick = async () => {
+  const list = $("#people-in").value.split(",").map(s => s.trim()).filter(Boolean);
+  const res = await post("/api/identity/people", { people: list });
+  if (!res.ok) showWarn(res.error || "Could not update names");
+  else renderQuickButtons();
+};
+
+let TIMING = null, TIMING_SPEC = null, TIMING_DEFAULTS = null;
+const TIMING_GROUPS = ["features", "decision", "calibration", "alarm"];
+const TIMING_TITLES = {
+  features: "Features (model input)",
+  decision: "Decision & debounce",
+  calibration: "Calibration phases",
+  alarm: "Alarm & LED",
+};
+
+function calTiming() {
+  return (TIMING && TIMING.calibration) || {
+    empty_sec: 15, static_sec: 10, moving_sec: 15, both_sec: 18,
+    empty_lead_sec: 8, lead_sec: 5, rounds: 3,
+  };
+}
+
+/* Every recording starts a fresh round so a later session can never overwrite (or contaminate)
+   the train/validation split of an earlier one. */
+function nextIds() {
+  return {
+    round: (LAST_ID && LAST_ID.next_round) || 1,
+    session: (LAST_ID && LAST_ID.next_session) || 1,
+  };
+}
+
+async function runPhase(kind, pid, secs, lead, rnd, session, title, hint) {
+  abortCal = false;
+  const ov = $("#overlay");
+  ov.classList.add("on");
+  $("#ov-t").textContent = title;
+  $("#ov-h").textContent = hint;
+  $("#ov-c").textContent = `Round ${rnd}`;
+  for (let i = lead; i > 0 && !abortCal; i--) {
+    $("#ov-n").textContent = i;
+    await sleep(1000);
+  }
+  if (abortCal) { ov.classList.remove("on"); return false; }
+
+  const res = await post("/api/identity/record", { kind, pid, seconds: secs, round: rnd, session });
+  if (!res.ok) {
+    showWarn(res.error || "Failed to start recording");
+    ov.classList.remove("on");
+    return false;
+  }
+  $("#ov-t").textContent = `RECORDING: ${title}`;
+  for (let i = secs; i > 0 && !abortCal; i--) {
+    $("#ov-n").textContent = i;
+    const f = LAST_ID && LAST_ID.recording ? LAST_ID.recording.frames : 0;
+    $("#ov-c").textContent = `Round ${rnd} · captured ${f} frames`;
+    await sleep(1000);
+  }
+  await sleep(600);
+  ov.classList.remove("on");
+  return !abortCal;
+}
+
+$("#btn-guided").onclick = async () => {
+  const people = (LAST_ID && LAST_ID.people) || $("#people-in").value.split(",").map(s => s.trim()).filter(Boolean);
+  const c = calTiming();
+  const rounds = Math.max(1, parseInt(c.rounds, 10) || 3);
+  const incBoth = $("#chk-both").checked;
+  const poses = ["center of the room", "near Node 1 / router", "near Node 2 or Node 3"];
+  const { round: base, session } = nextIds();
+  for (let r = 0; r < rounds; r++) {
+    const rnd = base + r;
+    const pose = poses[r % poses.length];
+    if (!await runPhase("EMPTY", "EMPTY", c.empty_sec, c.empty_lead_sec, rnd, session,
+                        "EMPTY ROOM", "Everyone step outside the room")) return;
+    for (const p of people) {
+      if (!await runPhase("STATIC", p, c.static_sec, c.lead_sec, rnd, session,
+                          `${p}: STAND STILL`, `Stand or sit at: ${pose}`)) return;
+      if (!await runPhase("MOVING", p, c.moving_sec, c.lead_sec, rnd, session,
+                          `${p}: WALK NATURALLY`, "Walk across the room between the boards")) return;
+    }
+    if (incBoth) {
+      if (!await runPhase("BOTH", "BOTH", c.both_sec, c.lead_sec, rnd, session,
+                          `${people.join(" + ")} TOGETHER`,
+                          "Both people in the room, different spots, walking")) return;
+    }
+  }
+};
+
+/* Calibrate a single person without touching anyone else's recordings. */
+function renderPersonCal() {
+  const people = (LAST_ID && LAST_ID.people) || ["Ahmed", "Mohamed"];
+  const box = $("#person-cal");
+  box.innerHTML = `<span style="font-size:12px;color:var(--ink-2);align-self:center">Calibrate one person (new session, keeps all data):</span>` +
+    people.map(p => `<button class="spot-btn" data-p="${p}">${p} only</button>`).join("");
+  box.querySelectorAll(".spot-btn").forEach(b => {
+    b.onclick = async () => {
+      const p = b.dataset.p, c = calTiming();
+      const { round, session } = nextIds();
+      if (!await runPhase("EMPTY", "EMPTY", c.empty_sec, c.empty_lead_sec, round, session,
+                          "EMPTY ROOM", "Everyone step outside the room")) return;
+      if (!await runPhase("STATIC", p, c.static_sec, c.lead_sec, round, session,
+                          `${p}: STAND STILL`, "Stand still in the middle of the room")) return;
+      if (!await runPhase("MOVING", p, c.moving_sec, c.lead_sec, round, session,
+                          `${p}: WALK NATURALLY`, "Walk across the room between the boards")) return;
+    };
+  });
+}
+
+function renderQuickButtons() {
+  const people = (LAST_ID && LAST_ID.people) || ["Ahmed", "Mohamed"];
+  const c = calTiming();
+  const box = $("#quick-phases");
+  let html = `<span style="font-size:12px;color:var(--ink-2);align-self:center">Quick phase (each click starts a new round):</span>`;
+  html += `<button class="spot-btn" data-k="EMPTY" data-p="EMPTY">+ Empty (${c.empty_sec}s)</button>`;
+  for (const p of people) {
+    html += `<button class="spot-btn" data-k="STATIC" data-p="${p}">+ ${p} Static (${c.static_sec}s)</button>`;
+    html += `<button class="spot-btn" data-k="MOVING" data-p="${p}">+ ${p} Moving (${c.moving_sec}s)</button>`;
+  }
+  html += `<button class="spot-btn" data-k="BOTH" data-p="BOTH">+ Both Together (${c.both_sec}s)</button>`;
+  box.innerHTML = html;
+  box.querySelectorAll(".spot-btn").forEach(b => {
+    b.onclick = () => {
+      const k = b.dataset.k, p = b.dataset.p;
+      const secs = k === "EMPTY" ? c.empty_sec : k === "STATIC" ? c.static_sec : k === "MOVING" ? c.moving_sec : c.both_sec;
+      const lead = k === "EMPTY" ? c.empty_lead_sec : c.lead_sec;
+      const { round, session } = nextIds();
+      runPhase(k, p, secs, lead, round, session, k === "EMPTY" ? "EMPTY ROOM" : `${p} (${k})`, "Get into position");
+    };
+  });
+}
+
+/* ---- live timing panel ---------------------------------------------------------------- */
+
+async function loadTiming() {
+  try {
+    const d = await (await fetch("/api/timing")).json();
+    TIMING = d.timing;
+    TIMING_SPEC = d.spec;
+    TIMING_DEFAULTS = d.defaults;
+    renderTiming();
+    renderQuickButtons();
+  } catch (e) {
+    $("#timing-summary").textContent = "timing unavailable";
+  }
+}
+
+function renderTiming() {
+  if (!TIMING || !TIMING_SPEC) return;
+  const box = $("#timing-groups");
+  box.innerHTML = TIMING_GROUPS.map(g => `
+    <div class="timing-group">
+      <h4>${TIMING_TITLES[g]}</h4>
+      ${Object.entries(TIMING_SPEC[g]).map(([k, spec]) => `
+        <label class="timing-row">
+          <span class="timing-name">${spec.label}</span>
+          <input class="sky-input timing-num" data-g="${g}" data-k="${k}" type="number"
+                 min="${spec.min}" max="${spec.max}" step="${spec.int ? 1 : 0.05}"
+                 value="${TIMING[g][k]}">
+        </label>`).join("")}
+    </div>`).join("");
+  box.querySelectorAll("input").forEach(i => i.addEventListener("input", updateTimingPreview));
+  updateTimingPreview();
+}
+
+function readTiming() {
+  const out = {features: {}, decision: {}, calibration: {}, alarm: {}};
+  document.querySelectorAll("#timing-groups input").forEach(i => {
+    out[i.dataset.g][i.dataset.k] = parseFloat(i.value);
+  });
+  return out;
+}
+
+function computeEffective(t) {
+  const f = t.features, d = t.decision, hop = d.hop_sec;
+  const window = f.win_sec + f.warmup_steps / Math.max(f.grid_hz, 1e-6);
+  return {
+    known: window + d.id_min_win * hop + d.known_confirm * hop,
+    stranger: window + d.id_min_win * hop + d.stranger_confirm * hop,
+    exit: d.exit_confirm * hop,
+  };
+}
+
+function updateTimingPreview() {
+  const e = computeEffective(readTiming());
+  $("#timing-summary").textContent =
+    `stranger alarm ${e.stranger.toFixed(1)}s · named ${e.known.toFixed(1)}s · exit ${e.exit.toFixed(1)}s`;
+}
+
+async function applyTiming(t) {
+  const res = await post("/api/timing", t);
+  if (!res.ok) {
+    $("#timing-msg").textContent = (res.errors || ["rejected"]).join(" · ");
+    return false;
+  }
+  TIMING = res.timing;
+  renderTiming();
+  renderQuickButtons();
+  renderPersonCal();
+  $("#timing-msg").textContent = "applied live";
+  return true;
+}
+
+$("#btn-timing-apply").onclick = () => applyTiming(readTiming());
+$("#btn-timing-reset").onclick = () => applyTiming(TIMING_DEFAULTS);
+$("#btn-backup").onclick = async () => {
+  const r = await post("/api/identity/backup");
+  showWarn(r.ok ? `Backup saved: ${r.file}` : "Backup failed");
+};
+loadTiming();
+renderQuickButtons();
+renderPersonCal();
+
+let lastPeopleKey = "";
+const es = new EventSource("/stream");
+es.onmessage = ev => {
+  const msg = JSON.parse(ev.data);
+  const activeLinks = Object.entries(msg.links || {}).filter(([, v]) => v.pps >= 4).length;
+  $("#id-status").textContent = `${activeLinks} active links`;
+
+  const id = msg.identity;
+  if (!id) return;
+  LAST_ID = id;
+  $("#stale-banner").hidden = !id.stale;
+
+  const pKey = (id.people || []).join(",");
+  if (pKey && pKey !== lastPeopleKey) {
+    lastPeopleKey = pKey;
+    if (document.activeElement !== $("#people-in")) $("#people-in").value = (id.people || []).join(", ");
+    renderQuickButtons();
+    renderPersonCal();
+  }
+
+  // Counts summary
+  const cntLines = Object.entries(id.counts || {}).sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([r, obj]) => `R${r}: ` + Object.entries(obj).map(([k, v]) => `${k}(${v})`).join(" · "));
+  const sessInfo = (id.sessions && id.sessions.length)
+    ? `   |   ${id.sessions.length} session(s) · next round R${id.next_round} · ${id.backups ? id.backups.count : 0} backup(s)`
+    : "";
+  $("#counts").textContent = cntLines.length
+    ? `Recorded phases (${id.n_items} total): ${cntLines.join("   |   ")}${sessInfo}`
+    : "No identity recordings yet — run Guided Calibration, a single-person session, or Quick phases.";
+
+  // Metrics
+  const m = id.metrics;
+  if (m) {
+    $("#cal-summary").textContent = `Trained across ${m.rounds} round(s) · ${m.id_kind.replace("_", " ")}`;
+    $("#metrics-grid").innerHTML = [
+      ["Presence Acc", m.pres_acc != null ? `${m.pres_acc.toFixed(1)}%` : "n/a"],
+      ["Identity Acc", `${m.id_acc.toFixed(1)}%`],
+      ["95% CI", `${m.id_ci[0].toFixed(0)}–${m.id_ci[1].toFixed(0)}%`],
+      ["False Reject", `${m.false_reject_pct.toFixed(1)}%`],
+    ].map(([k, v]) => `<div class="m-chip"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+  } else {
+    $("#cal-summary").textContent = "Record EMPTY + at least 2 people to train";
+    $("#metrics-grid").innerHTML = "";
+  }
+
+  // Live estimate
+  const e = id.est;
+  if (!e) return;
+
+  $("#v-zone").textContent = e.zone_status;
+  $("#v-act").textContent = `${e.activity} (${Math.round((e.pres_conf || 0) * 100)}%)`;
+  $("#v-who").textContent = e.who;
+  $("#v-entries").textContent = String(e.entry_count);
+  $("#v-strangers").textContent = String(e.stranger_count);
+  $("#v-alarm").textContent = e.alarm ? "ACTIVE · RED BLINK" : "OFF";
+
+  $("#card-zone").className = "sky-card id-stat " + (e.zone_status === "INTRUSION" ? "alarm" : (e.zone_status === "IDENTIFYING" ? "warn" : (e.zone_status === "NORMAL" ? "muted" : "")));
+  $("#card-who").className = "sky-card id-stat " + (e.who === "STRANGER" ? "alarm" : (e.who === "-" || e.who === "..." ? "muted" : ""));
+  $("#card-alarm").className = "sky-card id-stat " + (e.alarm ? "alarm" : "muted");
+  $("#card-strangers").className = "sky-card id-stat " + (e.stranger_count > 0 ? "warn" : "muted");
+
+  const gp = $("#gate-pill");
+  gp.className = "gate-pill " + (e.known_gate ? "ok" : (e.activity === "EMPTY" ? "" : "bad"));
+  gp.textContent = e.dist_ratio != null ? `Gate: ${e.known_gate ? "KNOWN" : "OUTSIDE"} (r=${e.dist_ratio})` : "Gate: IDLE";
+
+  // Vote bars
+  const scores = e.scores || {};
+  const entries = Object.entries(scores);
+  const topVal = Math.max(0, ...entries.map(([, v]) => v));
+  $("#id-bars").innerHTML = entries.map(([name, val]) => {
+    const pct = Math.round(val * 100);
+    const disp = name === "BOTH" ? (id.people || []).join(" + ") : name;
+    const isTop = val === topVal && topVal > 0;
+    return `<div class="row ${isTop ? "top" : ""}" style="margin:6px 0"><div class="n" style="width:auto">${disp}</div><div class="t"><div class="f" style="width:${pct}%"></div></div><div class="v">${pct}%</div></div>`;
+  }).join("");
+
+  // Per-node spatial attribution
+  const zones = e.zones || {};
+  $("#zone-nodes").innerHTML = CFG_BOARDS.map(b => {
+    const z = zones[String(b.id)];
+    const col = HEX[b.colour] || "#00e5ff";
+    const who = e.activity === "EMPTY" ? "Empty" : (z ? z.person : "--");
+    const meta = z ? `score ${Math.round(z.score * 100)}% · act ${z.activity.toFixed(2)}` : "waiting";
+    return `<div class="znode" style="--node-col:${col}"><div class="znode-head"><span class="znode-dot"></span>NODE ${b.id} (${b.colour})</div><div class="znode-who">${who}</div><div class="znode-meta">${meta}</div></div>`;
+  }).join("");
+
+  // Event log
+  if (e.events && e.events.length) {
+    $("#event-log").innerHTML = e.events.map(line => `<div>${line}</div>`).join("");
+  }
+};
+</script>
+</body>
+</html>

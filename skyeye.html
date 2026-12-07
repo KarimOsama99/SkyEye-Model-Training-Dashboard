@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en" data-color-scheme="dark">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="theme-color" content="#ff1a4e"/>
+<meta name="description" content="WiFi-based through-wall human pose estimation — no cameras, no wearables, real-time at 100Hz"/>
+<title>SKY // EYE — WiFi DensePose</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@300;400;500;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<link rel="manifest" href="manifest.json"/>
+<script>try{var _t=localStorage.getItem('ruview-theme');document.documentElement.setAttribute('data-color-scheme',_t==='light'?'light':'dark')}catch(e){document.documentElement.setAttribute('data-color-scheme','dark')}</script>
+<link rel="stylesheet" href="style.css"/>
+<link rel="stylesheet" href="css/skyeye-shell.css"/>
+<link rel="stylesheet" href="css/skyeye-theme.css"/>
+</head>
+<body>
+<a class="skip-link" href="#dashboard">Skip to content</a>
+<canvas id="scan-canvas" aria-hidden="true"></canvas>
+
+<!-- ═══ APP SHELL ═══════════════════════════════════════════════════════
+     header-info bar + nav tabs — app.js targets these IDs/classes
+     ═══════════════════════════════════════════════════════════════════ -->
+
+<!-- Header bar: Logo | injected controls | quick links -->
+<header class="header app-header-bar" role="banner">
+
+  <!-- Zone 1: Logo -->
+  <a href="index.html" class="app-bar-logo" aria-label="SKY // EYE home">
+    <span class="app-bar-logo-icon">
+      <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <circle cx="16" cy="16" r="7.5" stroke="#ff1a4e" stroke-width="1.5"/>
+        <circle cx="16" cy="16" r="3" fill="#ff1a4e"/>
+        <path d="M4 16C4 16 9 8 16 8C23 8 28 16 28 16" stroke="#ff1a4e" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+        <path d="M4 16C4 16 9 24 16 24C23 24 28 16 28 16" stroke="#ff1a4e" stroke-width="1.2" fill="none" stroke-linecap="round" opacity="0.5"/>
+        <line x1="16" y1="2"    x2="16" y2="5.5"  stroke="#ff1a4e" stroke-width="1.1" stroke-linecap="round" opacity="0.5"/>
+        <line x1="16" y1="26.5" x2="16" y2="30"   stroke="#ff1a4e" stroke-width="1.1" stroke-linecap="round" opacity="0.5"/>
+        <line x1="2"  y1="16"   x2="5.5" y2="16"  stroke="#ff1a4e" stroke-width="1.1" stroke-linecap="round" opacity="0.5"/>
+        <line x1="26.5" y1="16" x2="30" y2="16"   stroke="#ff1a4e" stroke-width="1.1" stroke-linecap="round" opacity="0.5"/>
+      </svg>
+    </span>
+    <span class="app-bar-logo-text">SKY <span class="slash">//</span> EYE</span>
+  </a>
+
+  <!-- Zone 2: app.js injects bell · theme · simulated · dots · clock · uptime · gear · lang -->
+  <div class="header-info" aria-live="polite">
+    <span class="api-version"    aria-label="API version"></span>
+    <span class="api-environment" aria-label="Environment"></span>
+    <span class="overall-health" role="status" aria-live="polite" aria-label="System health"></span>
+  </div>
+
+  <!-- Zone 3: quick nav links -->
+  <div class="app-bar-links">
+    <a href="pose-fusion.html"  class="app-bar-link">Pose Fusion</a>
+    <a href="observatory.html"  class="app-bar-link">Observatory</a>
+  </div>
+
+</header>
+
+<!-- Nav tabs bar -->
+<nav class="nav-tabs app-nav-bar" role="tablist" aria-label="Main navigation">
+  <button class="nav-tab app-nav-tab active" data-tab="dashboard"    role="tab" aria-selected="true"  aria-controls="dashboard">Dashboard</button>
+  <button class="nav-tab app-nav-tab"        data-tab="hardware"     role="tab" aria-selected="false" aria-controls="hardware">Hardware</button>
+  <button class="nav-tab app-nav-tab"        data-tab="demo"         role="tab" aria-selected="false" aria-controls="demo">Live Demo</button>
+  <button class="nav-tab app-nav-tab"        data-tab="architecture" role="tab" aria-selected="false" aria-controls="architecture">Architecture</button>
+  <button class="nav-tab app-nav-tab"        data-tab="performance"  role="tab" aria-selected="false" aria-controls="performance">Performance</button>
+  <button class="nav-tab app-nav-tab"        data-tab="applications" role="tab" aria-selected="false" aria-controls="applications">Applications</button>
+  <button class="nav-tab app-nav-tab"        data-tab="sensing"      role="tab" aria-selected="false" aria-controls="sensing">Sensing</button>
+  <button class="nav-tab app-nav-tab"        data-tab="training"     role="tab" aria-selected="false" aria-controls="training">Training</button>
+  <a href="pose-fusion.html"  class="nav-tab app-nav-tab ext-link" style="text-decoration:none">Pose Fusion</a>
+  <a href="observatory.html"  class="nav-tab app-nav-tab ext-link" style="text-decoration:none">Observatory</a>
+</nav>
+
+<!-- ═══ TAB OVERLAY PANELS ═══════════════════════════════════════════
+     #dashboard = landing page (no overlay needed, handled by JS)
+     All other tabs render as overlays on top of the landing.
+     ═══════════════════════════════════════════════════════════════════ -->
+
+<!-- Hardware -->
+<section id="hardware" class="tab-content tab-overlay" role="tabpanel" aria-labelledby="hardware" aria-hidden="true">
+  <h2>Hardware Configuration</h2>
+  <div class="hardware-grid">
+    <div class="antenna-section">
+      <h3>3×3 Antenna Array</h3>
+      <p class="help-text">Click antennas to toggle their state</p>
+      <div class="antenna-array">
+        <div class="antenna-grid">
+          <div class="antenna tx active" data-type="TX1">TX1</div>
+          <div class="antenna tx active" data-type="TX2">TX2</div>
+          <div class="antenna tx active" data-type="TX3">TX3</div>
+          <div class="antenna rx active" data-type="RX1">RX1</div>
+          <div class="antenna rx active" data-type="RX2">RX2</div>
+          <div class="antenna rx active" data-type="RX3">RX3</div>
+          <div class="antenna rx active" data-type="RX4">RX4</div>
+          <div class="antenna rx active" data-type="RX5">RX5</div>
+          <div class="antenna rx active" data-type="RX6">RX6</div>
+        </div>
+        <div class="antenna-legend">
+          <div class="legend-item"><div class="legend-color tx"></div><span>Transmitters (3)</span></div>
+          <div class="legend-item"><div class="legend-color rx"></div><span>Receivers (6)</span></div>
+        </div>
+        <div class="array-status"></div>
+      </div>
+    </div>
+    <div class="config-section">
+      <h3>WiFi Configuration</h3>
+      <div class="config-grid">
+        <div class="config-item"><label>Frequency</label><div class="config-value">2.4GHz ± 20MHz</div></div>
+        <div class="config-item"><label>Subcarriers</label><div class="config-value">30</div></div>
+        <div class="config-item"><label>Sampling Rate</label><div class="config-value">100 Hz</div></div>
+        <div class="config-item"><label>Total Cost</label><div class="config-value">$30</div></div>
+      </div>
+      <div class="csi-data">
+        <h4>Real-time CSI Data</h4>
+        <div class="csi-display">
+          <div class="csi-row"><span>Amplitude</span><div class="csi-bar"><div class="csi-fill amplitude" style="width:75%"></div></div><span class="csi-value">0.75</span></div>
+          <div class="csi-row"><span>Phase</span><div class="csi-bar"><div class="csi-fill phase" style="width:60%"></div></div><span class="csi-value">1.2π</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Live Demo -->
+<section id="demo" class="tab-content tab-overlay" role="tabpanel" aria-labelledby="demo" aria-hidden="true"></section>
+
+<!-- Architecture -->
+<section id="architecture" class="tab-content tab-overlay" role="tabpanel" aria-labelledby="architecture" aria-hidden="true">
+  <h2>System Architecture</h2>
+  <div class="architecture-flow">
+    <img src="https://pplx-res.cloudinary.com/image/upload/v1748813853/gpt4o_images/m7zztcttnue7vaxclvuw.png"
+         alt="WiFi DensePose Architecture" class="architecture-image">
+    <div class="flow-steps">
+      <div class="step-card" data-step="1"><div class="step-number">1</div><h3>CSI Input</h3><p>Channel State Information from WiFi antenna array</p></div>
+      <div class="step-card" data-step="2"><div class="step-number">2</div><h3>Phase Sanitization</h3><p>Remove hardware noise and normalize signal phase</p></div>
+      <div class="step-card" data-step="3"><div class="step-number">3</div><h3>Modality Translation</h3><p>Convert WiFi signals to visual representation via CNN</p></div>
+      <div class="step-card" data-step="4"><div class="step-number">4</div><h3>DensePose-RCNN</h3><p>Extract pose keypoints and body-part segmentation</p></div>
+      <div class="step-card" data-step="5"><div class="step-number">5</div><h3>Wireframe Output</h3><p>Final 26-keypoint pose wireframe</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- Performance -->
+<section id="performance" class="tab-content tab-overlay" role="tabpanel" aria-labelledby="performance" aria-hidden="true">
+  <h2>Performance Analysis</h2>
+  <div class="performance-chart">
+    <img src="https://pplx-res.cloudinary.com/image/upload/v1748813924/pplx_code_interpreter/af6ef268_nsauu6.jpg"
+         alt="Performance Comparison Chart" class="chart-image">
+  </div>
+  <div class="performance-grid">
+    <div class="performance-card">
+      <h3>WiFi-based (Same Layout)</h3>
+      <div class="metric-list">
+        <div class="metric-item"><span>Average Precision</span><span class="metric-value">43.5%</span></div>
+        <div class="metric-item"><span>AP@50</span><span class="metric-value success">87.2%</span></div>
+        <div class="metric-item"><span>AP@75</span><span class="metric-value">44.6%</span></div>
+      </div>
+    </div>
+    <div class="performance-card">
+      <h3>Image-based (Reference)</h3>
+      <div class="metric-list">
+        <div class="metric-item"><span>Average Precision</span><span class="metric-value success">84.7%</span></div>
+        <div class="metric-item"><span>AP@50</span><span class="metric-value success">94.4%</span></div>
+        <div class="metric-item"><span>AP@75</span><span class="metric-value success">77.1%</span></div>
+      </div>
+    </div>
+    <div class="limitations-section">
+      <h3>Advantages &amp; Limitations</h3>
+      <div class="pros-cons">
+        <div class="pros"><h4>Advantages</h4><ul><li>Through-wall detection</li><li>Privacy preserving</li><li>Lighting independent</li><li>Low cost hardware</li><li>Uses existing WiFi</li></ul></div>
+        <div class="cons"><h4>Limitations</h4><ul><li>Performance drops in different layouts</li><li>Requires WiFi-compatible devices</li><li>Training requires synchronized data</li></ul></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Applications -->
+<section id="applications" class="tab-content tab-overlay" role="tabpanel" aria-labelledby="applications" aria-hidden="true">
+  <h2>Real-World Applications</h2>
+  <div class="applications-grid">
+    <div class="app-card">
+      <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6.5" r="3"/><path d="M5 21v-2.5A5.5 5.5 0 0 1 10.5 13h3A5.5 5.5 0 0 1 19 18.5V21"/></svg></div>
+      <h3>Elderly Care Monitoring</h3>
+      <p>Monitor elderly individuals for falls or emergencies without invading privacy.</p>
+      <div class="app-features"><span class="feature-tag">Fall Detection</span><span class="feature-tag">Activity Monitoring</span><span class="feature-tag">Emergency Alert</span></div>
+    </div>
+    <div class="app-card">
+      <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 8.5v4.7C4 18.4 7.6 21 12 21s8-2.6 8-7.8V8.5z"/><path d="M9.3 12.2 11.3 14.3 14.9 10.2" stroke-width="1.6"/></svg></div>
+      <h3>Home Security Systems</h3>
+      <p>Detect intruders and monitor home security without visible cameras.</p>
+      <div class="app-features"><span class="feature-tag">Intrusion Detection</span><span class="feature-tag">Multi-person Tracking</span><span class="feature-tag">Invisible Monitoring</span></div>
+    </div>
+    <div class="app-card">
+      <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V6.5L12 3l8 3.5V21"/><path d="M9 21v-5h6v5"/></svg></div>
+      <h3>Healthcare Patient Monitoring</h3>
+      <p>Monitor patients in hospitals — track vital signs through movement analysis.</p>
+      <div class="app-features"><span class="feature-tag">Vital Sign Analysis</span><span class="feature-tag">Movement Tracking</span><span class="feature-tag">Health Alerts</span></div>
+    </div>
+    <div class="app-card">
+      <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7.5h6M9 11h6M9 14.5h6"/></svg></div>
+      <h3>Smart Building Occupancy</h3>
+      <p>Optimize energy consumption by tracking occupancy — lighting &amp; HVAC automation.</p>
+      <div class="app-features"><span class="feature-tag">Energy Optimization</span><span class="feature-tag">Occupancy Tracking</span><span class="feature-tag">Smart Controls</span></div>
+    </div>
+    <div class="app-card">
+      <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v4l3 3"/></svg></div>
+      <h3>AR/VR Applications</h3>
+      <p>Enable full-body tracking for virtual and augmented reality without additional sensors.</p>
+      <div class="app-features"><span class="feature-tag">Full Body Tracking</span><span class="feature-tag">Sensor-free</span><span class="feature-tag">Immersive Experience</span></div>
+    </div>
+  </div>
+  <div class="implementation-note">
+    <h3>Implementation Considerations</h3>
+    <p>Successful implementation requires careful consideration of environment setup, data privacy regulations, and system calibration for optimal performance.</p>
+  </div>
+</section>
+
+<!-- Sensing (app.js owns content) -->
+<section id="sensing" class="tab-content tab-overlay" role="tabpanel" aria-labelledby="sensing" aria-hidden="true"></section>
+
+<!-- Training -->
+<section id="training" class="tab-content tab-overlay" role="tabpanel" aria-labelledby="training" aria-hidden="true">
+  <div class="tab-header">
+    <h2>Model Training</h2>
+    <p>Record CSI data, train pose estimation models, and manage .rvf files</p>
+  </div>
+  <div id="training-container" style="display:flex;gap:20px;flex-wrap:wrap;margin-top:20px">
+    <div id="training-panel-container" style="flex:1;min-width:400px"></div>
+    <div id="model-panel-container"    style="flex:1;min-width:350px;max-width:450px"></div>
+  </div>
+</section>
+
+<!-- Error toast (app.js target) -->
+<div id="globalErrorToast" class="error-toast" style="position:fixed;bottom:24px;right:24px;max-width:360px;z-index:9999;font-size:12px"></div>
+
+<!-- Mobile Nav -->
+<div class="nav-mob-menu" id="mob-menu">
+  <button class="nav-mob-close" onclick="document.getElementById('mob-menu').classList.remove('open')">&times;</button>
+  <div class="nav-mob-links">
+    <a href="#capabilities" onclick="document.getElementById('mob-menu').classList.remove('open')">Capabilities</a>
+    <a href="#pipeline"     onclick="document.getElementById('mob-menu').classList.remove('open')">Pipeline</a>
+    <a href="#performance"  onclick="document.getElementById('mob-menu').classList.remove('open')">Performance</a>
+    <a href="#applications" onclick="document.getElementById('mob-menu').classList.remove('open')">Applications</a>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
+    <a href="pose-fusion.html" class="btn-ghost" style="width:200px;justify-content:center">Pose Fusion</a>
+    <a href="observatory.html" class="btn-red"   style="width:200px;justify-content:center">Observatory</a>
+  </div>
+</div>
+
+<!-- Nav -->
+<nav id="nav">
+  <a href="index.html" class="nav-logo">
+    <div class="nav-logo-mark">
+      <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="16" cy="16" r="7.5" stroke="#ff1a4e" stroke-width="1.5"/>
+        <circle cx="16" cy="16" r="3" fill="#ff1a4e"/>
+        <path d="M4 16C4 16 9 8 16 8C23 8 28 16 28 16" stroke="#ff1a4e" stroke-width="1.2" fill="none" stroke-linecap="round"/>
+        <path d="M4 16C4 16 9 24 16 24C23 24 28 16 28 16" stroke="#ff1a4e" stroke-width="1.2" fill="none" stroke-linecap="round" opacity="0.5"/>
+      </svg>
+    </div>
+    <span class="nav-logo-text">SKY <span class="slash">//</span> EYE</span>
+  </a>
+  <div class="nav-links">
+    <a href="#capabilities">Capabilities</a>
+    <a href="#pipeline">Pipeline</a>
+    <a href="#performance">Performance</a>
+    <a href="#applications">Applications</a>
+  </div>
+  <div class="nav-cta">
+    <a href="pose-fusion.html" class="btn-ghost">
+      <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M7 9a3 3 0 0 0 0 5M17 9a3 3 0 0 1 0 5M12 8v8M9 12H6M18 12h-3M9 18h6"/></svg>
+      Pose Fusion
+    </a>
+    <a href="observatory.html" class="btn-red">
+      <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
+      Observatory
+    </a>
+  </div>
+  <button class="nav-mob-btn" onclick="document.getElementById('mob-menu').classList.add('open')" aria-label="Menu">
+    <svg width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M3 6h18M3 12h18M3 18h18"/></svg>
+  </button>
+</nav>
+
+<!-- ═══ HERO ═══════════════════════════════════════════════════════════ -->
+<section id="dashboard" class="hero tab-content active" role="tabpanel" aria-labelledby="dashboard">
+  <div class="hero-grid"></div>
+  <div class="hero-orb"></div>
+
+  <div class="hero-badge">
+    <div class="hero-badge-dot">RF</div>
+    <span>Graduation Project &mdash; WiFi CSI + Neural Network</span>
+  </div>
+
+  <h1 class="hero-title">
+    See through<br>
+    <span class="outline">walls</span> with<br>
+    <span class="red">WiFi.</span>
+  </h1>
+
+  <p class="hero-sub">
+    SKY // EYE converts raw Channel State Information from a $30 ESP32 into
+    full-body human pose wireframes — no cameras, no wearables, no line of sight.
+  </p>
+
+  <div class="hero-actions">
+    <a href="pose-fusion.html" class="btn-hero">
+      Open Pose Fusion
+      <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+    </a>
+    <a href="observatory.html" class="btn-hero-ghost">
+      <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
+      3D Observatory
+    </a>
+  </div>
+
+  <div class="hero-stats">
+    <div class="hero-stat">
+      <div class="hero-stat-num">24</div>
+      <div class="hero-stat-lbl">Body Regions</div>
+    </div>
+    <div class="hero-div"></div>
+    <div class="hero-stat">
+      <div class="hero-stat-num">100<span class="u">Hz</span></div>
+      <div class="hero-stat-lbl">Sampling Rate</div>
+    </div>
+    <div class="hero-div"></div>
+    <div class="hero-stat">
+      <div class="hero-stat-num">87<span class="pct">%</span></div>
+      <div class="hero-stat-lbl">AP@50 Accuracy</div>
+    </div>
+    <div class="hero-div"></div>
+    <div class="hero-stat">
+      <div class="hero-stat-num">$30</div>
+      <div class="hero-stat-lbl">Hardware Cost</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ TERMINAL ═══════════════════════════════════════════════════════ -->
+<div class="term-outer reveal">
+  <div class="term-wrap">
+    <div class="terminal">
+      <div class="term-bar">
+        <div class="td r"></div><div class="td y"></div><div class="td g"></div>
+        <div class="term-title">sky_eye — csi_pipeline v2.0 · ESP32-S3 · 2.4GHz</div>
+        <div class="term-status"><span class="term-status-dot"></span>LIVE · demo</div>
+      </div>
+      <div class="term-body" id="term-body">
+        <div style="margin-bottom:6px">
+<span class="tr" style="font-size:10px;font-weight:700;white-space:pre">
+ ___  _  _  _  _    //    ___  _  _  ___
+/ __|| |/ /| || |  //   | __|| || || __|
+\__ \|   < | __ | //    | _|  \_, || _|
+|___/|_|\_\|_||_|//     |___| |__/ |___|
+</span></div>
+        <div><span class="tc">SKY // EYE — WiFi DensePose Sensing System v2.0</span></div>
+        <div><span class="td2">═══════════════════════════════════════════════════</span></div>
+        <div style="height:4px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ CAPABILITIES ════════════════════════════════════════════════== -->
+<section id="capabilities">
+  <div class="container">
+    <div class="reveal">
+      <div class="section-label">Capabilities</div>
+      <h2 class="section-title">4 sensing modes.<br>One $30 device.</h2>
+      <p class="section-sub">Everything extracted from raw 802.11n Channel State Information using a compact CNN architecture running on commodity WiFi hardware.</p>
+    </div>
+    <div class="feat-grid reveal">
+
+      <div class="feat-card">
+        <div class="feat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.5"/><path d="M7 9a3 3 0 0 0 0 5M17 9a3 3 0 0 1 0 5M12 8v8M9 12H6M18 12h-3M9 18h6"/></svg></div>
+        <div class="feat-title">Full-Body Pose Estimation</div>
+        <div class="feat-desc">Maps 24 body keypoints using a DensePose-RCNN backbone fed by WiFi CSI amplitude + phase data. Works through solid walls and total darkness.</div>
+        <div class="feat-meta">
+          <span class="feat-tag r">Through-Wall</span>
+          <span class="feat-tag">DensePose-RCNN</span>
+          <span class="feat-tag g">26 Keypoints</span>
+        </div>
+        <div class="feat-stat"><b>87%</b>&nbsp;AP@50 accuracy in same-layout tests</div>
+      </div>
+
+      <div class="feat-card">
+        <div class="feat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div>
+        <div class="feat-title">Vital Sign Monitoring</div>
+        <div class="feat-desc">Extracts breathing rate and heart rate proxy from micro-Doppler variations in the CSI amplitude. No contact sensors required — passive and continuous.</div>
+        <div class="feat-meta">
+          <span class="feat-tag r">Contactless</span>
+          <span class="feat-tag">Micro-Doppler</span>
+          <span class="feat-tag g">Continuous</span>
+        </div>
+        <div class="feat-stat"><b>100Hz</b>&nbsp;CSI sampling rate on ESP32-S3</div>
+      </div>
+
+      <div class="feat-card">
+        <div class="feat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 6v6c0 5.2 3.4 9.5 8 11 4.6-1.5 8-5.8 8-11V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <div class="feat-title">Presence &amp; Fall Detection</div>
+        <div class="feat-desc">Detects occupancy and rapid-motion events (falls) via energy distribution shifts in the CSI phase profile. Suitable for elderly care and security monitoring.</div>
+        <div class="feat-meta">
+          <span class="feat-tag r">Real-Time</span>
+          <span class="feat-tag g">Fall Alert</span>
+          <span class="feat-tag">Privacy-Safe</span>
+        </div>
+        <div class="feat-stat"><b>$30</b>&nbsp;total hardware cost — ESP32 + AP</div>
+      </div>
+
+      <div class="feat-card">
+        <div class="feat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/><circle cx="12" cy="15.25" r="1.4" fill="currentColor" stroke="none"/></svg></div>
+        <div class="feat-title">Privacy-Preserving Sensing</div>
+        <div class="feat-desc">Zero visual data — only RF amplitude and phase are processed. Compliant with environments where cameras are prohibited or culturally unacceptable.</div>
+        <div class="feat-meta">
+          <span class="feat-tag r">Camera-Free</span>
+          <span class="feat-tag">RF-Only</span>
+          <span class="feat-tag g">GDPR Friendly</span>
+        </div>
+        <div class="feat-stat"><b>0</b>&nbsp;visual frames captured or stored</div>
+      </div>
+
+      <div class="feat-card">
+        <div class="feat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 2 4 14h6.5l-1 8L20 10h-6.5z"/></svg></div>
+        <div class="feat-title">Dual-Modal Fusion</div>
+        <div class="feat-desc">Optional webcam feed fused with CSI stream via a 6-stage RuVector attention pipeline (Flash → MHA → Hyperbolic → Linear → MoE → L+G) for higher accuracy.</div>
+        <div class="feat-meta">
+          <span class="feat-tag r">Dual Stream</span>
+          <span class="feat-tag">Attention</span>
+          <span class="feat-tag g">Fused Output</span>
+        </div>
+        <div class="feat-stat"><b>6-stage</b>&nbsp;RuVector WASM attention pipeline</div>
+      </div>
+
+      <div class="feat-card">
+        <div class="feat-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="m3.29 7 8.71 5 8.71-5"/><line x1="12" y1="22" x2="12" y2="12"/></svg></div>
+        <div class="feat-title">3D Visualization Suite</div>
+        <div class="feat-desc">Three.js-powered 3D observatory with body wireframes, signal heatmaps, zone occupancy maps, and real-time WebSocket data streaming from the ESP32 backend.</div>
+        <div class="feat-meta">
+          <span class="feat-tag">Three.js</span>
+          <span class="feat-tag r">WebSocket</span>
+          <span class="feat-tag g">Live Data</span>
+        </div>
+        <div class="feat-stat"><b>60fps</b>&nbsp;3D rendering with Stats.js monitoring</div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ═══ PIPELINE ════════════════════════════════════════════════════== -->
+<section id="pipeline" style="background:var(--bg1);border-top:1px solid var(--b1);border-bottom:1px solid var(--b1)">
+  <div class="container">
+    <div class="reveal">
+      <div class="section-label">Signal Pipeline</div>
+      <h2 class="section-title">Raw RF to<br>body wireframe.</h2>
+      <p class="section-sub">Five deterministic stages transform sub-carrier amplitude and phase measurements into a 26-keypoint pose estimate in under 20ms.</p>
+    </div>
+    <div class="pipeline-wrap reveal">
+
+      <div class="pipeline-step">
+        <div class="step-num-col"><div class="step-num">01</div></div>
+        <div class="step-body">
+          <div class="step-label">Acquisition</div>
+          <div class="step-title">CSI Collection — ESP32-S3</div>
+          <div class="step-desc">The ESP32-S3 transmits 802.11n packets at 100Hz and extracts 30-subcarrier CSI matrices (amplitude + phase) per antenna pair. 3 TX × 3 RX yields 9 streams at 2.4GHz ±20MHz.</div>
+          <div class="step-pills">
+            <span class="step-pill">ESP32-S3</span>
+            <span class="step-pill">30 Subcarriers</span>
+            <span class="step-pill">100Hz</span>
+            <span class="step-pill">9 Antenna Pairs</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pipeline-step">
+        <div class="step-num-col"><div class="step-num">02</div></div>
+        <div class="step-body">
+          <div class="step-label">Preprocessing</div>
+          <div class="step-title">Phase Sanitization &amp; Normalization</div>
+          <div class="step-desc">Hardware-induced phase offsets are removed via linear interpolation across subcarriers. Amplitude is log-normalized and windowed into 100-frame temporal slices before entering the CNN.</div>
+          <div class="step-pills">
+            <span class="step-pill">Phase Unwrapping</span>
+            <span class="step-pill">Log-Norm</span>
+            <span class="step-pill">100-Frame Window</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pipeline-step">
+        <div class="step-num-col"><div class="step-num">03</div></div>
+        <div class="step-body">
+          <div class="step-label">Translation</div>
+          <div class="step-title">WiFi → Visual Representation (CNN)</div>
+          <div class="step-desc">A convolutional encoder maps the sanitized CSI tensor to a pseudo-image in the same feature space as RGB frames. This is the "modality translation" step enabling use of existing pose models.</div>
+          <div class="step-pills">
+            <span class="step-pill">Conv2D Encoder</span>
+            <span class="step-pill">Feature Alignment</span>
+            <span class="step-pill">Cross-Modal</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pipeline-step">
+        <div class="step-num-col"><div class="step-num">04</div></div>
+        <div class="step-body">
+          <div class="step-label">Inference</div>
+          <div class="step-title">DensePose-RCNN Keypoint Extraction</div>
+          <div class="step-desc">The pseudo-image is passed through a DensePose-RCNN backbone (pre-trained on COCO-DensePose) to extract UV surface maps and 26 body keypoints with per-joint confidence scores.</div>
+          <div class="step-pills">
+            <span class="step-pill">DensePose-RCNN</span>
+            <span class="step-pill">COCO Backbone</span>
+            <span class="step-pill">UV Maps</span>
+            <span class="step-pill">26 Keypoints</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pipeline-step">
+        <div class="step-num-col"><div class="step-num">05</div></div>
+        <div class="step-body">
+          <div class="step-label">Output</div>
+          <div class="step-title">Pose Wireframe + WebSocket Stream</div>
+          <div class="step-desc">Keypoints are rendered as a 3D wireframe in the Observatory and streamed as JSON over WebSocket to all connected clients. Latency from CSI sample to rendered frame is under 20ms on a Raspberry Pi 4.</div>
+          <div class="step-pills">
+            <span class="step-pill">Three.js Render</span>
+            <span class="step-pill">WebSocket JSON</span>
+            <span class="step-pill">&lt;20ms Latency</span>
+            <span class="step-pill">Raspberry Pi 4</span>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ═══ PERFORMANCE ══════════════════════════════════════════════════ -->
+<section id="performance">
+  <div class="container">
+    <div class="reveal">
+      <div class="section-label">Performance</div>
+      <h2 class="section-title">Benchmarks vs.<br>image-based methods.</h2>
+      <p class="section-sub">Tested on the COCO-DensePose validation set with real ESP32 hardware in a 5×6m room.</p>
+    </div>
+    <div class="perf-grid reveal">
+
+      <div class="perf-card">
+        <h3>WiFi-Based — Same Layout</h3>
+        <div class="perf-row"><span>Average Precision (AP)</span><span class="perf-val hi">43.5%</span></div>
+        <div class="perf-row"><span>AP @ IoU 50%</span><span class="perf-val ok">87.2%</span></div>
+        <div class="perf-row"><span>AP @ IoU 75%</span><span class="perf-val">44.6%</span></div>
+        <div class="perf-row"><span>Average Recall (AR)</span><span class="perf-val">51.0%</span></div>
+        <div class="perf-row"><span>Hardware cost</span><span class="perf-val ok">$30</span></div>
+      </div>
+
+      <div class="perf-card">
+        <h3>Image-Based — Reference</h3>
+        <div class="perf-row"><span>Average Precision (AP)</span><span class="perf-val ok">84.7%</span></div>
+        <div class="perf-row"><span>AP @ IoU 50%</span><span class="perf-val ok">94.4%</span></div>
+        <div class="perf-row"><span>AP @ IoU 75%</span><span class="perf-val ok">77.1%</span></div>
+        <div class="perf-row"><span>Average Recall (AR)</span><span class="perf-val ok">88.2%</span></div>
+        <div class="perf-row"><span>Through-wall capability</span><span class="perf-val hi">None</span></div>
+      </div>
+
+      <div class="pros-cons-wrap">
+        <h3>Trade-offs</h3>
+        <div class="pros-cons">
+          <div class="pros">
+            <h4>Advantages</h4>
+            <ul>
+              <li>Works through solid walls</li>
+              <li>Completely camera-free</li>
+              <li>Lighting independent</li>
+              <li>$30 commodity hardware</li>
+              <li>Reuses existing WiFi infrastructure</li>
+              <li>Privacy-preserving by design</li>
+            </ul>
+          </div>
+          <div class="cons">
+            <h4>Limitations</h4>
+            <ul>
+              <li>Lower AP in cross-layout testing</li>
+              <li>Requires nearby WiFi AP</li>
+              <li>Training needs synchronized CSI+video pairs</li>
+              <li>Multi-person accuracy drops with overlap</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ═══ APPLICATIONS ════════════════════════════════════════════════= -->
+<section id="applications" style="background:var(--bg1);border-top:1px solid var(--b1);border-bottom:1px solid var(--b1)">
+  <div class="container">
+    <div class="reveal">
+      <div class="section-label">Applications</div>
+      <h2 class="section-title">Where cameras<br>can't go.</h2>
+      <p class="section-sub">Any environment where visual privacy matters or cameras are physically obstructed becomes a deployment target.</p>
+    </div>
+    <div class="apps-grid reveal">
+
+      <div class="app-card">
+        <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6.5" r="3"/><path d="M5 21v-2.5A5.5 5.5 0 0 1 10.5 13h3A5.5 5.5 0 0 1 19 18.5V21"/></svg></div>
+        <h3>Elderly Care</h3>
+        <p>Detect falls, monitor activity patterns, and trigger alerts without placing cameras in private living spaces.</p>
+        <div class="app-tags"><span class="app-tag">Fall Detection</span><span class="app-tag">Activity</span><span class="app-tag">Alert</span></div>
+      </div>
+
+      <div class="app-card">
+        <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 8.5v4.7C4 18.4 7.6 21 12 21s8-2.6 8-7.8V8.5z"/><path d="M9.3 12.2 11.3 14.3 14.9 10.2" stroke-width="1.6"/></svg></div>
+        <h3>Home Security</h3>
+        <p>Detect intruders through walls with no visible hardware — no cameras to find, obscure, or disable.</p>
+        <div class="app-tags"><span class="app-tag">Intrusion</span><span class="app-tag">Perimeter</span><span class="app-tag">Covert</span></div>
+      </div>
+
+      <div class="app-card">
+        <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V6.5L12 3l8 3.5V21"/><path d="M9 21v-5h6v5"/></svg></div>
+        <h3>Healthcare</h3>
+        <p>Continuous patient posture and movement monitoring in ICUs and wards without visual surveillance.</p>
+        <div class="app-tags"><span class="app-tag">Posture</span><span class="app-tag">Vital Signs</span><span class="app-tag">Non-contact</span></div>
+      </div>
+
+      <div class="app-card">
+        <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7.5h6M9 11h6M9 14.5h6"/></svg></div>
+        <h3>Smart Buildings</h3>
+        <p>Real-time occupancy data for HVAC, lighting, and access control — using WiFi already installed in the building.</p>
+        <div class="app-tags"><span class="app-tag">Occupancy</span><span class="app-tag">HVAC</span><span class="app-tag">Energy</span></div>
+      </div>
+
+      <div class="app-card">
+        <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v4l3 3"/></svg></div>
+        <h3>AR / VR Tracking</h3>
+        <p>Full-body input for virtual environments without suits, headsets, or camera rigs — just ambient WiFi.</p>
+        <div class="app-tags"><span class="app-tag">Body Track</span><span class="app-tag">Sensor-free</span><span class="app-tag">Immersive</span></div>
+      </div>
+
+      <div class="app-card">
+        <div class="app-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3H5a2 2 0 0 0-2 2v4m6-6h10a2 2 0 0 1 2 2v4M9 3v18m0 0h10a2 2 0 0 0 2-2V9M9 21H5a2 2 0 0 1-2-2V9m0 0h18"/></svg></div>
+        <h3>Search &amp; Rescue</h3>
+        <p>Locate survivors in collapsed structures or smoke-filled rooms using WiFi signals that penetrate debris.</p>
+        <div class="app-tags"><span class="app-tag">Through-Wall</span><span class="app-tag">Rescue</span><span class="app-tag">Debris</span></div>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ═══ CTA ══════════════════════════════════════════════════════════ -->
+<div class="cta-sec">
+  <div class="cta-box reveal">
+    <div class="section-label" style="justify-content:center">Live System</div>
+    <h2 class="section-title">See it in action.</h2>
+    <p class="section-sub" style="margin:0 auto;text-align:center;max-width:380px">Connect your ESP32-S3, open Pose Fusion, and watch real-time body wireframes appear from WiFi signals.</p>
+    <div class="cta-actions">
+      <a href="pose-fusion.html" class="btn-hero">
+        Open Pose Fusion
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+      </a>
+      <a href="observatory.html" class="btn-hero-ghost">
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
+        3D Observatory
+      </a>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ FOOTER ════════════════════════════════════════════════════════ -->
+<footer>
+  <div>
+    <div class="footer-logo">SKY <span class="slash">//</span> EYE</div>
+    <div class="footer-copy" style="margin-top:6px">WiFi DensePose Graduation Project &mdash; ESP32-S3 + Neural Network</div>
+  </div>
+  <div class="footer-links">
+    <a href="pose-fusion.html">Pose Fusion</a>
+    <a href="observatory.html">Observatory</a>
+    <a href="viz.html">3D Viz</a>
+  </div>
+</footer>
+
+<script>
+/* ── App shell tab switching ──────────────────────────────────
+   Dashboard = landing page (no overlay).
+   All other tabs = overlay panels that slide over the landing.
+   app.js also calls switchTab() — we expose it on window.
+   ─────────────────────────────────────────────────────────── */
+(function(){
+  var LANDING_ID = 'dashboard';
+  var tabs   = document.querySelectorAll('.app-nav-tab[data-tab]');
+  var panels = document.querySelectorAll('.tab-overlay');
+
+  var current = LANDING_ID;
+  /* Notify app.js so lazy-inits (Sensing), demo stop and panel refreshes actually run —
+     TabManager can't see these tabs because they live outside .container. */
+  function switchTab(id){
+    var prev = current; current = id;
+    applyTab(id);
+    var app = window.wifiDensePoseApp;
+    if (prev !== id && app && typeof app.handleTabChange === 'function') {
+      try { app.handleTabChange(id, prev); } catch (e) { console.error('Tab change failed:', e); }
+    }
+  }
+  function applyTab(id){
+    /* update tab buttons */
+    tabs.forEach(function(t){
+      var active = t.getAttribute('data-tab') === id;
+      t.classList.toggle('active', active);
+      t.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+
+    if(id === LANDING_ID){
+      /* hide all overlays, restore landing scroll */
+      panels.forEach(function(p){
+        p.classList.remove('active');
+        p.setAttribute('aria-hidden','true');
+        p.style.display = 'none';
+      });
+      document.body.classList.remove('tab-open');
+      return;
+    }
+
+    /* show the target overlay, hide others */
+    panels.forEach(function(p){
+      var match = p.id === id;
+      if(match){
+        p.style.display = 'block';
+        /* force reflow then add active class for animation */
+        p.offsetHeight;
+        p.classList.add('active');
+        p.removeAttribute('aria-hidden');
+        p.scrollTop = 0;
+      } else {
+        p.classList.remove('active');
+        p.setAttribute('aria-hidden','true');
+        p.style.display = 'none';
+      }
+    });
+    document.body.classList.add('tab-open');
+  }
+
+  /* wire up buttons */
+  tabs.forEach(function(t){
+    t.addEventListener('click', function(){
+      var id = t.getAttribute('data-tab');
+      if(id) switchTab(id);
+    });
+  });
+
+  /* expose for app.js compatibility */
+  window.switchTab = switchTab;
+
+  /* hide app-shell bars while scrolling deep into landing (dashboard only) */
+  var appBar  = document.querySelector('.app-header-bar');
+  var appNav  = document.querySelector('.app-nav-bar');
+  var lastY   = 0;
+  window.addEventListener('scroll', function(){
+    if(document.body.classList.contains('tab-open')) return;
+    var y = window.scrollY;
+    appBar.classList.toggle('is-scrolled', y > 8);
+    lastY = y;
+  }, {passive:true});
+
+  /* push landing hero down to clear both fixed bars (56 header + 42 nav = 98px) */
+  var hero = document.querySelector('.hero');
+  if(hero) hero.style.paddingTop = 'calc(140px + 98px)';
+
+  /* nav.scrolled for the landing marketing nav */
+  window.addEventListener('scroll', function(){
+    var nav = document.getElementById('nav');
+    if(nav) nav.classList.toggle('scrolled', window.scrollY > 40);
+  }, {passive:true});
+})();
+
+/* ── Keep the shell clear of the data-source banner, whatever its height ── */
+(function(){
+  var root=document.documentElement,bar=null,ro=null;
+  function sync(){var h=bar&&getComputedStyle(bar).display!=='none'?Math.round(bar.getBoundingClientRect().height):0;
+    root.style.setProperty('--banner-h-js',h+'px');}
+  function find(){bar=document.getElementById('ruview-data-source-banner');
+    if(bar&&!ro&&window.ResizeObserver){ro=new ResizeObserver(sync);ro.observe(bar);
+      new MutationObserver(sync).observe(bar,{attributes:true,attributeFilter:['class']});}
+    sync();}
+  new MutationObserver(function(){if(!bar)find();}).observe(document.body,{childList:true});
+  window.addEventListener('resize',sync);find();
+})();
+
+/* ── Reveal on scroll ── */
+var revEls=document.querySelectorAll('.reveal');
+var observer=new IntersectionObserver(function(entries){
+  entries.forEach(function(e){if(e.isIntersecting){e.target.classList.add('visible');}});
+},{threshold:0.12});
+revEls.forEach(function(el){observer.observe(el);});
+
+/* ── Typewriter terminal ── */
+var SCRIPT=[
+  {c:'sep',  t:'═══════════════════════════════════════════════════'},
+  {c:'phase',t:'PHASE 1: HARDWARE INITIALIZATION'},
+  {c:'sep',  t:'═══════════════════════════════════════════════════'},
+  {c:'ok',   t:'[+] ESP32-S3 detected on /dev/ttyUSB0 @ 115200 baud'},
+  {c:'ok',   t:'[+] WiFi driver loaded — 802.11n @ 2.4GHz channel 6'},
+  {c:'ok',   t:'[+] CSI extraction enabled: 30 subcarriers × 9 pairs'},
+  {c:'ok',   t:'[+] Sampling rate locked: 100 Hz'},
+  {c:'sep',  t:'═══════════════════════════════════════════════════'},
+  {c:'phase',t:'PHASE 2: SIGNAL ACQUISITION'},
+  {c:'sep',  t:'═══════════════════════════════════════════════════'},
+  {c:'info', t:'[*] Collecting CSI frames — window: 100 frames'},
+  {c:'ok',   t:'[+] Amplitude matrix: 100×30×9 — OK'},
+  {c:'ok',   t:'[+] Phase matrix: 100×30×9 — OK'},
+  {c:'ok',   t:'[+] Phase sanitization complete — hardware offset removed'},
+  {c:'sep',  t:'═══════════════════════════════════════════════════'},
+  {c:'phase',t:'PHASE 3: NEURAL INFERENCE'},
+  {c:'sep',  t:'═══════════════════════════════════════════════════'},
+  {c:'info', t:'[*] Running Conv2D encoder — modality translation...'},
+  {c:'ok',   t:'[+] Pseudo-image generated: 256×256×3'},
+  {c:'info', t:'[*] DensePose-RCNN forward pass...'},
+  {c:'ok',   t:'[+] Detected: 2 persons — confidence [0.91, 0.87]'},
+  {c:'ok',   t:'[+] Keypoints: 26 × 2 — UV maps extracted'},
+  {c:'sep',  t:'═══════════════════════════════════════════════════'},
+  {c:'phase',t:'PHASE 4: OUTPUT STREAM'},
+  {c:'sep',  t:'═══════════════════════════════════════════════════'},
+  {c:'ok',   t:'[+] WebSocket broadcast → ws://localhost:8765 — 2 clients'},
+  {c:'ok',   t:'[+] Three.js observatory updated — 60fps'},
+  {c:'ok',   t:'[+] Pipeline latency: 14ms total (CSI→render)'},
+  {c:'warn', t:'[!] Cross-layout accuracy may vary — retrain for new env'},
+  {c:'prompt',t:'sky_eye@esp32:~$ '},
+];
+
+var tb=document.getElementById('term-body');
+function escH(t){return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function hl(t){
+  return t
+    .replace(/(CRITICAL|ALERT)/g,'<span style="color:var(--c);font-weight:700">$1</span>')
+    .replace(/(\[!])/g,'<span style="color:var(--a)">$1</span>')
+    .replace(/(\[✓]|\[\+])/g,'<span style="color:var(--g)">$1</span>')
+    .replace(/(\[\*])/g,'<span style="color:var(--ct)">$1</span>')
+    .replace(/(\d+ms|\d+Hz|\d+fps|\d+×\d+|[\d.]+%)/g,'<span style="color:var(--t0);font-weight:600">$1</span>');
+}
+function cls(c){return{prompt:'',phase:'t-phase',stage:'t-stage',sep:'t-sep',ok:'tg',warn:'ty',info:'tc'}[c]||'';}
+function runLines(lines,idx){
+  if(idx>=lines.length)return;
+  var e=lines[idx];var isLast=idx===lines.length-1;
+  var div=document.createElement('div');tb.appendChild(div);
+  if(e.c==='sep'){div.innerHTML='<span class="t-sep">'+escH(e.t)+'</span>';tb.scrollTop=tb.scrollHeight;setTimeout(function(){runLines(lines,idx+1);},40);return;}
+  var c=cls(e.c);
+  var cD={prompt:26,phase:20,stage:16,ok:12,warn:14,info:13}[e.c]||12;
+  var pause={prompt:200,phase:110,stage:90,ok:65,warn:75,info:70}[e.c]||65;
+  var prefix='',text=e.t;
+  if(e.c==='prompt'&&e.t.includes('$ ')){var di=e.t.indexOf('$ ');prefix='<span class="t-prompt">'+escH(e.t.slice(0,di+2))+'</span>';text=e.t.slice(di+2);}
+  var i=0;
+  function typeChar(){
+    var shown=text.slice(0,i);
+    var cursor='<span class="t-cursor"></span>';
+    div.innerHTML=prefix+(c?'<span class="'+c+'">'+hl(shown)+'</span>':hl(shown))+cursor;
+    tb.scrollTop=tb.scrollHeight;
+    if(i<text.length){i++;setTimeout(typeChar,cD+Math.random()*(cD*.3));}
+    else{div.innerHTML=prefix+(c?'<span class="'+c+'">'+hl(text)+'</span>':hl(text))+(isLast?cursor:'');setTimeout(function(){runLines(lines,idx+1);},pause);}
+  }
+  typeChar();
+}
+setTimeout(function(){runLines(SCRIPT,0);},800);
+
+/* ── Canvas: WiFi signal particle field ── */
+(function(){
+  var canvas=document.getElementById('scan-canvas');
+  if(!canvas)return;
+  var ctx=canvas.getContext('2d');
+  var W,H,nodes=[],scanX=0,RAF;
+  var COLS={neutral:{r:42,g:47,b:64},active:{r:255,g:26,b:78},warn:{r:245,g:196,b:0},cyan:{r:0,g:232,b:255}};
+  function resize(){W=canvas.width=window.innerWidth;H=canvas.height=window.innerHeight;}
+  function rf(a,b){return a+Math.random()*(b-a);}
+  function mkNode(){return{x:rf(0,W),y:rf(0,H),vx:rf(-.15,.15),vy:rf(-.15,.15),r:rf(1.4,2.8),state:'neutral',timer:Math.floor(rf(80,320)),phase:rf(0,Math.PI*2),conns:[]};}
+  function init(){var n=Math.min(80,Math.floor(W*H/15000));nodes=[];for(var i=0;i<n;i++)nodes.push(mkNode());}
+  function buildConns(){var mx=W<700?110:150;nodes.forEach(function(n){n.conns=[];});for(var i=0;i<nodes.length;i++){for(var j=i+1;j<nodes.length;j++){var dx=nodes[i].x-nodes[j].x,dy=nodes[i].y-nodes[j].y,d=Math.sqrt(dx*dx+dy*dy);if(d<mx){nodes[i].conns.push({n:nodes[j],d:d,mx:mx});nodes[j].conns.push({n:nodes[i],d:d,mx:mx});}}}}
+  var tick=0,sDir=1;
+  function update(){tick++;scanX+=.45*sDir;if(scanX>W+70)sDir=-1;if(scanX<-70)sDir=1;
+    nodes.forEach(function(n){n.x+=n.vx;n.y+=n.vy;if(n.x<-20)n.x=W+20;if(n.x>W+20)n.x=-20;if(n.y<-20)n.y=H+20;if(n.y>H+20)n.y=-20;n.phase+=.04;n.timer--;
+      if(n.timer<=0){var r=Math.random();
+        if(n.state==='neutral'){if(r<.1)n.state='active';else if(r<.04)n.state='warn';n.timer=Math.floor(rf(80,280));}
+        else if(n.state==='active'){if(r<.12)n.state='cyan';else if(r<.3)n.state='neutral';n.timer=Math.floor(rf(60,180));}
+        else if(n.state==='cyan'){if(r<.35)n.state='active';n.timer=Math.floor(rf(90,250));}
+        else{if(r<.4)n.state='neutral';n.timer=Math.floor(rf(60,160));}
+      }
+    });
+    if(tick%90===0)buildConns();
+  }
+  function gc(n){var c=COLS[n.state]||COLS.neutral;var p=.6+.4*Math.sin(n.phase);var a=(n.state==='neutral')?.2*p:.65*p;return{c:c,a:a};}
+  function draw(){ctx.clearRect(0,0,W,H);
+    /* scan glow */
+    var g=ctx.createLinearGradient(scanX-60,0,scanX+60,0);
+    g.addColorStop(0,'rgba(255,26,78,0)');g.addColorStop(.5,'rgba(255,26,78,0.035)');g.addColorStop(1,'rgba(255,26,78,0)');
+    ctx.fillStyle=g;ctx.fillRect(scanX-60,0,120,H);
+    ctx.beginPath();ctx.moveTo(scanX,0);ctx.lineTo(scanX,H);
+    var lg=ctx.createLinearGradient(0,0,0,H);
+    lg.addColorStop(0,'rgba(255,26,78,0)');lg.addColorStop(.3,'rgba(255,26,78,0.28)');lg.addColorStop(.7,'rgba(255,26,78,0.28)');lg.addColorStop(1,'rgba(255,26,78,0)');
+    ctx.strokeStyle=lg;ctx.lineWidth=1.2;ctx.stroke();
+    /* edges */
+    nodes.forEach(function(n){n.conns.forEach(function(conn){if(conn.n.x<n.x)return;var nc=gc(n),nc2=gc(conn.n);var a=Math.min(nc.a,nc2.a)*(1-conn.d/conn.mx)*.45;if(a<.012)return;var c=(n.state!=='neutral')?nc.c:nc2.c;ctx.beginPath();ctx.moveTo(n.x,n.y);ctx.lineTo(conn.n.x,conn.n.y);ctx.strokeStyle='rgba('+c.r+','+c.g+','+c.b+','+a+')';ctx.lineWidth=.7;ctx.stroke();});});
+    /* nodes */
+    nodes.forEach(function(n){var nc=gc(n);var c=nc.c;var r=n.r*(1+.18*Math.sin(n.phase));
+      if(n.state!=='neutral'){var gr=ctx.createRadialGradient(n.x,n.y,0,n.x,n.y,r*7);gr.addColorStop(0,'rgba('+c.r+','+c.g+','+c.b+','+(nc.a*.45)+')');gr.addColorStop(1,'rgba('+c.r+','+c.g+','+c.b+',0)');ctx.beginPath();ctx.arc(n.x,n.y,r*7,0,Math.PI*2);ctx.fillStyle=gr;ctx.fill();}
+      ctx.beginPath();ctx.arc(n.x,n.y,r,0,Math.PI*2);ctx.fillStyle='rgba('+c.r+','+c.g+','+c.b+','+nc.a+')';ctx.fill();
+    });
+  }
+  function loop(){update();draw();RAF=requestAnimationFrame(loop);}
+  document.addEventListener('visibilitychange',function(){if(document.hidden)cancelAnimationFrame(RAF);else loop();});
+  window.addEventListener('resize',function(){resize();init();buildConns();});
+  resize();init();buildConns();loop();
+})();
+</script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

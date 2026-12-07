@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
+<title>SKY // EYE — Signals</title>
+<link rel="stylesheet" href="skyeye.css">
+</head>
+<body>
+<header class="sky-header"><div class="sky-header-in">
+  <a href="/" class="sky-logo"><span class="sky-logo-icon"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="7.5" stroke="#ff2a6d" stroke-width="1.6"/><circle cx="16" cy="16" r="3" fill="#00e5ff"/><path d="M4 16C4 16 9 8 16 8C23 8 28 16 28 16" stroke="#ff2a6d" stroke-width="1.3" stroke-linecap="round"/><path d="M4 16C4 16 9 24 16 24C23 24 28 16 28 16" stroke="#ff2a6d" stroke-width="1.3" stroke-linecap="round" opacity=".5"/></svg></span>SkyEye<span class="sky-logo-badge">50 Hz CSI</span></a>
+  <nav class="sky-nav"><a href="/" class="sky-nav-link active"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M2 12h4l3 9L15 3l3 9h4"/></svg>Signals</a><a href="/room.html" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>Room map</a><a href="/movement.html" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M7 9a3 3 0 0 0 0 5M17 9a3 3 0 0 1 0 5M12 8v8M9 12H6M18 12h-3M9 18h6"/></svg>Movement</a><a href="/identity.html" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Z"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>Identity</a></nav>
+  <div class="sky-telemetry"><div class="sky-badge"><span class="sky-pulse-dot"></span><span id="status">Nodes syncing…</span></div></div>
+</div></header>
+<main class="page">
+<div class="page-head"><div><h1>Signal spectrum</h1><p>CSI amplitude across 52 sub-carriers at 50 Hz, streamed per sensing node.</p></div><button class="sky-btn" id="btn-toggle-view"><span class="hk-badge">V</span><span id="view-mode-label">VIEW: DEVIATION</span></button></div>
+<div class="grid-nodes" id="nodes"></div>
+<div class="sky-card room-timeline-card"><div><div class="room-energy-val" id="room-motion">0.00</div><div class="room-energy-lbl">Room motion index</div></div><div class="room-canvas-wrap"><canvas id="room-chart"></canvas></div></div>
+<footer class="sky-footer"><div>SkyEye · ESP32-S3 WiFi sensing</div><div class="sky-footer-links"><a href="/room.html">Room map</a><a href="/movement.html">Movement</a><span>UDP 5005 · 2.4 GHz</span></div></footer>
+</main>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+
+const HEX = {red:"#ff2a6d",green:"#00e5ff",blue:"#7c6cff",yellow:"#ffd319",magenta:"#ff6ec7",cyan:"#5ef2ff",white:"#e8eaee"};
+
+const NODE_COLOURS = {};
+fetch("/api/config").then(r => r.json()).then(c => {
+  c.boards.forEach(b => {
+    NODE_COLOURS[b.id] = [HEX[b.colour] || HEX.white, b.colour];
+  });
+  /* Cards can be created by the first stream frame before this fetch resolves, which would
+   * leave every node showing the default "red". Re-colour whichever cards already exist. */
+  document.querySelectorAll(".node-card").forEach(el => {
+    const col = NODE_COLOURS[el.dataset.nodeId];
+    if (!col) return;
+    el.style.setProperty("--node-col", col[0]);
+    const tag = el.querySelector(".node-tag");
+    if (tag) tag.textContent = col[1];
+  });
+});
+
+const N_SC = 52, WIN = 500;
+let view = "change";
+const nodes = {};
+const roomHist = [];
+
+function toggleView() {
+  view = view === "change" ? "raw" : "change";
+  $("#view-mode-label").textContent = view === "change" ? "VIEW: DEVIATION" : "VIEW: RAW AMPLITUDE";
+}
+
+$("#btn-toggle-view").addEventListener("click", toggleView);
+window.addEventListener("keydown", e => {
+  if (e.key === "v" || e.key === "V") toggleView();
+});
+
+const LUT = (() => {
+  const st = [[0,[10,10,16]],[0.3,[72,20,112]],[0.58,[255,42,109]],[0.82,[0,229,255]],[1,[235,255,255]]];
+  const o = [];
+  for (let i = 0; i < 256; i++) {
+    const v = i / 255;
+    let k = 0;
+    while (k < st.length - 2 && v > st[k + 1][0]) k++;
+    const [a, ca] = st[k], [b, cb] = st[k + 1], t = (v - a) / (b - a);
+    o.push(`rgb(${ca.map((c, j) => Math.round(c + (cb[j] - c) * t)).join(",")})`);
+  }
+  return o;
+})();
+
+function createNodeCard(id) {
+  const c = NODE_COLOURS[id] || ["#ff2a6d", "red"];
+  const el = document.createElement("div");
+  el.className = "sky-card node-card";
+  el.dataset.nodeId = id;
+  el.style.setProperty("--node-col", c[0]);
+
+  el.innerHTML = `
+    <div class="sky-card-head">
+      <div class="node-chip">
+        <div class="node-led"></div>
+        <div class="node-name">NODE ${id}</div>
+        <div class="node-tag">${c[1]}</div>
+        <span class="stale-tag">OFFLINE</span>
+      </div>
+      <div class="node-ip">127.0.0.1</div>
+    </div>
+    <div class="heatmap-wrap">
+      <div class="heatmap-axis">
+        <span>52</span>
+        <span>26</span>
+        <span>01</span>
+      </div>
+      <canvas class="heatmap-canvas" width="400" height="180"></canvas>
+    </div>
+    <div class="node-metrics">
+      <div class="metric-item">
+        <span class="metric-val pps">--</span>
+        <span class="metric-lbl">Packets / S</span>
+      </div>
+      <div class="metric-item">
+        <span class="metric-val rssi">--</span>
+        <span class="metric-lbl">Signal dBm</span>
+      </div>
+      <div class="metric-item">
+        <span class="metric-val loss">--%</span>
+        <span class="metric-lbl">Router Link</span>
+      </div>
+    </div>
+    <div class="node-vitals-bar pres">
+      <span>STANDBY</span>
+    </div>
+  `;
+
+  $("#nodes").appendChild(el);
+  const canvas = el.querySelector("canvas");
+  return { frames: [], el, canvas };
+}
+
+function drawHeatmap(n) {
+  const canvas = n.canvas;
+  const ctx = canvas.getContext("2d");
+  const rect = canvas.getBoundingClientRect();
+  if (canvas.width !== Math.floor(rect.width) || canvas.height !== Math.floor(rect.height)) {
+    canvas.width = Math.floor(rect.width) || 400;
+    canvas.height = Math.floor(rect.height) || 180;
+  }
+  const W = canvas.width, H = canvas.height;
+  const F = n.frames;
+  ctx.fillStyle = "#0b0d11";
+  ctx.fillRect(0, 0, W, H);
+  if (F.length < 2) return;
+
+  const mean = new Float32Array(N_SC);
+  let mx = 1;
+  for (const f of F) {
+    for (let k = 0; k < N_SC; k++) {
+      mean[k] += f[k];
+      if (f[k] > mx) mx = f[k];
+    }
+  }
+  for (let k = 0; k < N_SC; k++) mean[k] /= F.length;
+
+  const cw = W / WIN;
+  const rh = H / N_SC;
+  const x0 = W - F.length * cw;
+
+  for (let i = 0; i < F.length; i++) {
+    for (let k = 0; k < N_SC; k++) {
+      const v = view === "raw" ? F[i][k] / mx : 0.5 + (F[i][k] - mean[k]) / (2 * Math.max(4, mean[k] * 0.5));
+      ctx.fillStyle = LUT[Math.max(0, Math.min(255, Math.round(v * 255)))];
+      ctx.fillRect(x0 + i * cw, H - (k + 1) * rh, Math.ceil(cw), Math.ceil(rh));
+    }
+  }
+}
+
+function drawRoomTimeline() {
+  const c = $("#room-chart");
+  const ctx = c.getContext("2d");
+  const W = c.clientWidth, H = c.clientHeight;
+  if (c.width !== W || c.height !== H) {
+    c.width = W;
+    c.height = H;
+  }
+  ctx.clearRect(0, 0, W, H);
+  if (roomHist.length < 2) return;
+
+  const mx = Math.max(0.15, ...roomHist);
+
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, "rgba(0, 229, 255, 0.25)");
+  grad.addColorStop(1, "rgba(0, 229, 255, 0.0)");
+
+  ctx.beginPath();
+  roomHist.forEach((v, i) => {
+    const x = W - (roomHist.length - 1 - i) * (W / 449);
+    const y = H - 3 - (v / mx) * (H - 8);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.lineTo(W, H);
+  ctx.lineTo(W - (roomHist.length - 1) * (W / 449), H);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  ctx.strokeStyle = "#00e5ff";
+  ctx.lineWidth = 2.0;
+    ctx.beginPath();
+  roomHist.forEach((v, i) => {
+    const x = W - (roomHist.length - 1 - i) * (W / 449);
+    const y = H - 3 - (v / mx) * (H - 8);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+const es = new EventSource("/stream");
+es.onmessage = ev => {
+  const msg = JSON.parse(ev.data);
+  let liveCount = 0;
+  const motions = [];
+
+  for (const [ids, d] of Object.entries(msg.nodes)) {
+    const id = +ids;
+    const n = nodes[id] || (nodes[id] = createNodeCard(id));
+    for (const f of d.frames) n.frames.push(f);
+    if (n.frames.length > WIN) n.frames.splice(0, n.frames.length - WIN);
+
+    const ok = d.age != null && d.age < 1.8;
+    if (ok) liveCount++;
+
+    n.el.querySelector(".node-led").className = "node-led" + (ok ? " live" : "");
+    n.el.classList.toggle("is-stale", !ok);
+    n.el.querySelector(".node-ip").textContent = d.ip || "127.0.0.1";
+    n.el.querySelector(".pps").textContent = d.pps.toFixed(0);
+    n.el.querySelector(".rssi").textContent = d.rssi ?? "--";
+    n.el.querySelector(".loss").textContent = (100 * d.used).toFixed(0) + "%";
+
+    const v = d.vitals || {};
+    const p = n.el.querySelector(".pres");
+    p.className = "node-vitals-bar pres" + (v.presence ? " on" : "");
+    if (v.t) {
+      const presenceText = v.presence ? "● SUBJECT DETECTED" : "○ EMPTY";
+      const motionText = `ENERGY: ${v.motion_energy.toFixed(2)}`;
+      const breathingText = (v.presence && v.breathing_bpm) ? ` · ${v.breathing_bpm.toFixed(0)} BPM` : "";
+      p.innerHTML = `<span>${presenceText} · ${motionText}${breathingText}</span><span>ONLINE</span>`;
+    } else {
+      p.innerHTML = `<span>STANDBY</span>`;
+    }
+
+    if (ok) motions.push(d.motion);
+    drawHeatmap(n);
+  }
+
+  const m = motions.length ? motions.reduce((a, b) => a + b, 0) / motions.length : 0;
+  roomHist.push(m);
+  if (roomHist.length > 450) roomHist.shift();
+  $("#room-motion").textContent = m.toFixed(2);
+  drawRoomTimeline();
+
+  const total = Object.keys(msg.nodes).length;
+  $("#status").textContent = total ? `${liveCount}/${total} NODES LIVE · 2.4 GHZ` : "CONNECTING...";
+};
+</script>
+</body>
+</html>

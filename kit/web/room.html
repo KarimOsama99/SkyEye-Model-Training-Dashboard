@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d0f12">
+<title>SKY // EYE — Room map</title>
+<link rel="stylesheet" href="skyeye.css">
+</head>
+<body>
+<header class="sky-header"><div class="sky-header-in">
+  <a href="/" class="sky-logo"><span class="sky-logo-icon"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><circle cx="16" cy="16" r="7.5" stroke="#ff2a6d" stroke-width="1.6"/><circle cx="16" cy="16" r="3" fill="#00e5ff"/><path d="M4 16C4 16 9 8 16 8C23 8 28 16 28 16" stroke="#ff2a6d" stroke-width="1.3" stroke-linecap="round"/><path d="M4 16C4 16 9 24 16 24C23 24 28 16 28 16" stroke="#ff2a6d" stroke-width="1.3" stroke-linecap="round" opacity=".5"/></svg></span>SkyEye<span class="sky-logo-badge">Positioning</span></a>
+  <nav class="sky-nav"><a href="/" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M2 12h4l3 9L15 3l3 9h4"/></svg>Signals</a><a href="/room.html" class="sky-nav-link active"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>Room map</a><a href="/movement.html" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M7 9a3 3 0 0 0 0 5M17 9a3 3 0 0 1 0 5M12 8v8M9 12H6M18 12h-3M9 18h6"/></svg>Movement</a><a href="/identity.html" class="sky-nav-link"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Z"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>Identity</a></nav>
+  <div class="sky-telemetry"><div class="sky-badge"><span class="sky-pulse-dot"></span>RF mesh recon</div></div>
+</div></header>
+<main class="page">
+<div class="page-head"><div><h1>Room map</h1><p>Live position estimate from multipath cross-correlation across 9 sensing paths.</p></div><div class="readout"><div id="where-b">CALIBRATING</div><div id="where-s">STANDBY / NOT CALIBRATED YET</div></div></div>
+<div class="sky-card map-card">
+  <div id="viewport-box"><canvas id="plan"></canvas></div>
+  <div class="room-control-panel">
+    <div class="mode-tabs"><button class="tab-btn on" data-mode="live">Live track</button><button class="tab-btn" data-mode="place">Place nodes</button><button class="tab-btn" data-mode="calib">Calibrate</button></div>
+    <div id="spots"></div><div id="hint"></div><div id="acc"></div>
+  </div>
+  <div id="overlay"><div class="overlay-box"><span id="ov-n">15</span><span id="ov-t">Calibration cycle</span><p class="ov-sub">Press Esc to abort</p></div></div>
+</div>
+<footer class="sky-footer"><div>SkyEye · Multipath localization engine</div><div class="sky-footer-links"><a href="/">Signals</a><a href="/movement.html">Movement</a><span>k-NN (k=7)</span></div></footer>
+</main>
+<script>
+"use strict";
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+
+const HEX = {red:"#ff2a6d",green:"#00e5ff",blue:"#7c6cff",yellow:"#ffd319",magenta:"#ff6ec7",cyan:"#5ef2ff",white:"#e8eaee"};
+
+let NODE_COLOURS = {};
+let U0 = 0, V0 = 0, PXM_U = 100, PXM_V = 100, ROOM = { width_m: 4, length_m: 6 }, PLAN = null;
+const toM = p => ({ X: (p.u - U0) / PXM_U, Y: (p.v - V0) / PXM_V });
+const fromM = m => ({ u: U0 + m.X * PXM_U, v: V0 + m.Y * PXM_V });
+let VIEW, S, OX, OY, DEFAULT_LAYOUT, SUGGESTED;
+let PW = 1680, PH = 700, PORTRAIT = false;
+const toS = p => { const m = toM(p); return PORTRAIT ? [OX + (VIEW.X1 - m.X) * S, OY + (VIEW.Y1 - m.Y) * S] : [OX + (VIEW.Y1 - m.Y) * S, OY + (m.X - VIEW.X0) * S]; };
+function relayout() { const a = VIEW.Y1 - VIEW.Y0, b = VIEW.X1 - VIEW.X0, w = PORTRAIT ? b : a, h = PORTRAIT ? a : b; S = Math.min(PW / w, PH / h); OX = (PW - w * S) / 2; OY = (PH - h * S) / 2; }
+const fromS = (x, y) => fromM(PORTRAIT ? { X: VIEW.X1 - (x - OX) / S, Y: VIEW.Y1 - (y - OY) / S } : { X: VIEW.X0 + (y - OY) / S, Y: VIEW.Y1 - (x - OX) / S });
+
+function setupGeometry(cfg) {
+  ROOM = { width_m: 4, length_m: 6, ...(cfg.room || {}) };
+  PLAN = ROOM.plan || null;
+  if (PLAN) { [U0, V0] = PLAN.origin_px; [PXM_U, PXM_V] = PLAN.px_per_m; }
+  for (const b of cfg.boards) NODE_COLOURS[b.id] = HEX[b.colour] || HEX.white;
+  const W = ROOM.width_m, L = ROOM.length_m;
+  VIEW = { X0: -0.3, X1: W + 0.3, Y0: -0.3, Y1: L + 0.3 };
+  relayout();
+  const ids = cfg.boards.map(b => b.id);
+  const spots = [[0.15, 0.55], [0.5, 0.95], [0.85, 0.55], [0.15, 0.95], [0.85, 0.95], [0.5, 0.5]];
+  DEFAULT_LAYOUT = {
+    router: fromM({ X: W * 0.9, Y: L * 0.05 }),
+    nodes: Object.fromEntries(ids.map((id, i) => [id, fromM({ X: W * spots[i % spots.length][0], Y: L * spots[i % spots.length][1] })]))
+  };
+  SUGGESTED = [];
+  for (const [j, y] of [0.25, 0.5, 0.75].entries()) {
+    for (const [i, x] of [0.3, 0.7].entries()) {
+      SUGGESTED.push({ name: `Spot ${"ABCDEF"[j * 2 + i]}`, X: W * x, Y: L * y });
+    }
+  }
+}
+
+let layout = null;
+let mode = "live", last = null, drag = null, pendingSpots = [], recording = null;
+const plan = new Image();
+const motionBase = {}, motionNow = {};
+const est = { x: null, y: null, show: 0 };
+
+function fitCanvas() {
+  const c = $("#plan"), box = $("#viewport-box"), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  PW = box.clientWidth; PH = box.clientHeight; PORTRAIT = PH > PW;
+  c.width = PW * dpr; c.height = PH * dpr;
+  c.getContext("2d").setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (VIEW) relayout();
+}
+
+window.addEventListener("resize", fitCanvas);
+
+const saveLayout = () => fetch("/api/layout", { method: "POST", body: JSON.stringify(layout) });
+
+function setMode(m) {
+  mode = m;
+  $$(".tab-btn").forEach(t => t.classList.toggle("on", t.dataset.mode === m));
+  $("#hint").textContent = m === "place" ? "Drag the router and nodes to their real positions." :
+    m === "calib" ? "Click the map to add spots, or run guided calibration." : "";
+  renderSpots();
+}
+
+$$(".tab-btn").forEach(t => t.onclick = () => setMode(t.dataset.mode));
+
+/* Calibration UI */
+const ROUNDS = 3, SPOT_SECS = 12, EMPTY_SECS = 20;
+let abortGuided = false;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function allSpots() {
+  const c = (last && last.calib) || { spots: {} };
+  const a = { ...c.spots };
+  pendingSpots.forEach(s => a[s.label] = s);
+  return a;
+}
+
+function renderSpots() {
+  const box = $("#spots");
+  box.innerHTML = "";
+  if (mode !== "calib") return;
+
+  const c = (last && last.calib) || { spots: {}, counts: {} };
+  const mk = (html, cls, fn) => {
+    const b = document.createElement("button");
+    b.className = "spot-btn " + cls;
+    b.innerHTML = html;
+    b.onclick = fn;
+    box.appendChild(b);
+    return b;
+  };
+
+  const spots = allSpots();
+  const hasData = Object.keys(c.counts || {}).length > 0;
+
+  mk("Use suggested spots", "", () => {
+    if (hasData) {
+      $("#hint").textContent = "Clear all first — suggested spots replace current ones.";
+      return;
+    }
+    pendingSpots = SUGGESTED.map((p, i) => {
+      const q = fromM({ X: p.X, Y: p.Y });
+      return { label: "s" + i + Date.now().toString(36), name: p.name, x: q.u, y: q.v };
+    });
+    renderSpots();
+  });
+
+  if (Object.keys(spots).length) {
+    mk(`Guided calibration (${ROUNDS} rounds)`, "rec", () => guided());
+  }
+
+  const btn = (label, text, spot) => {
+    const n = c.counts[label] || 0;
+    mk(`${text}<small>${n ? n + "w" : "rec"}</small>`, (n ? "done" : "") + (recording === label ? " rec" : ""), () => record(label, spot, {}));
+  };
+
+  btn("empty", "Empty room", null);
+  Object.entries(spots).forEach(([l, sp]) => btn(l, sp.name || l, sp));
+
+  if (Object.keys(c.counts).length || pendingSpots.length) {
+    mk("Clear all", "", () => {
+      fetch("/api/calib/clear", { method: "POST", body: "{}" });
+      pendingSpots = [];
+      renderSpots();
+    });
+  }
+}
+
+async function record(label, spot, { secs, lead, rnd = 0, prefix = "" } = {}) {
+  if (recording && !prefix) return;
+  const empty = label === "empty";
+  recording = label;
+  renderSpots();
+  const ov = $("#overlay");
+  ov.classList.add("on");
+  lead = lead ?? (empty ? 10 : 5);
+  secs = secs ?? (empty ? 30 : 15);
+
+  for (let i = lead; i > 0 && !abortGuided; i--) {
+    $("#ov-n").textContent = i;
+    $("#ov-t").textContent = prefix + (empty ? "LEAVE THE ROOM" : `MOVE TO ${spot.name}`);
+    await sleep(1000);
+  }
+  if (abortGuided) { ov.classList.remove("on"); recording = null; return false; }
+
+  const r = await fetch("/api/calib/record", { method: "POST", body: JSON.stringify({ label, seconds: secs, spot, round: rnd }) }).then(r => r.json());
+  if (!r.ok) {
+    $("#ov-t").textContent = r.error;
+    await sleep(3000);
+    ov.classList.remove("on");
+    recording = null;
+    return false;
+  }
+
+  for (let i = secs; i > 0 && !abortGuided; i--) {
+    $("#ov-n").textContent = i;
+    $("#ov-t").textContent = prefix + (empty ? "RECORDING EMPTY ROOM" : `RECORDING ${spot.name}`);
+    await sleep(1000);
+  }
+  ov.classList.remove("on");
+  recording = null;
+  pendingSpots = pendingSpots.filter(s => s.label !== label);
+  renderSpots();
+  return true;
+}
+
+async function guided() {
+  if (recording) return;
+  const spots = Object.entries(allSpots());
+  abortGuided = false;
+  for (let rnd = 1; rnd <= ROUNDS && !abortGuided; rnd++) {
+    if (!await record("empty", null, { secs: EMPTY_SECS, lead: 10, rnd, prefix: `Round ${rnd}/${ROUNDS} · ` })) break;
+    for (const [l, sp] of spots) {
+      if (!await record(l, sp, { secs: SPOT_SECS, lead: 6, rnd, prefix: `Round ${rnd}/${ROUNDS} · ` })) break;
+    }
+  }
+}
+
+window.addEventListener("keydown", e => { if (e.key === "Escape") abortGuided = true; });
+
+function stagePoint(e) {
+  const r = $("#plan").getBoundingClientRect();
+  const scale = PW / r.width;
+  return [(e.clientX - r.left) * scale, (e.clientY - r.top) * scale];
+}
+
+$("#plan").addEventListener("pointerdown", e => {
+  const [x, y] = stagePoint(e);
+  if (mode === "place") {
+    const items = [["router", layout.router], ...Object.entries(layout.nodes)];
+    for (const [k, p] of items) {
+      const [sx, sy] = toS(p);
+      if (Math.hypot(sx - x, sy - y) < 32) { drag = p; return; }
+    }
+  } else if (mode === "calib" && !recording) {
+    const p = fromS(x, y), n = Object.keys((last && last.calib.spots) || {}).length + pendingSpots.length + 1;
+    pendingSpots.push({ label: "spot" + Date.now().toString(36), name: "Spot " + n, x: p.u, y: p.v });
+    renderSpots();
+  }
+});
+
+window.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const [x, y] = stagePoint(e);
+  Object.assign(drag, fromS(x, y));
+});
+
+window.addEventListener("pointerup", () => {
+  if (drag) { drag = null; saveLayout(); }
+});
+
+/* Drawing Engine */
+function draw(now) {
+  const ctx = $("#plan").getContext("2d");
+  ctx.clearRect(0, 0, PW, PH);
+
+  const P = (X, Y) => toS(fromM({ X, Y })), Wm = ROOM.width_m, Lm = ROOM.length_m;
+  const line = (a, b) => { ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); };
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.06)"; ctx.lineWidth = 1;
+  for (let m = 1; m < Lm; m++) line(P(0, m), P(Wm, m));
+  for (let m = 1; m < Wm; m++) line(P(m, 0), P(m, Lm));
+  const c1 = P(0, Lm), c2 = P(Wm, 0);
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.5)"; ctx.lineWidth = 1.5;
+  ctx.strokeRect(Math.min(c1[0], c2[0]), Math.min(c1[1], c2[1]), Math.abs(c2[0] - c1[0]), Math.abs(c2[1] - c1[1]));
+
+  // Sensing lines
+  const pos = id => id === "R" ? layout.router : layout.nodes[id];
+  const colourOf = id => id === "R" ? "#e8eaee" : NODE_COLOURS[id];
+  const pairs = {};
+  for (const k of Object.keys(motionNow)) {
+    const [a, b] = k.split(">");
+    if (!pos(a) || !pos(b)) continue;
+    const key = a === "R" || b === "R" ? (a === "R" ? `R-${b}` : `R-${a}`) : [a, b].sort().join("-");
+    pairs[key] = Math.max(pairs[key] || 0, motionNow[k]);
+  }
+
+  for (const [key, m] of Object.entries(pairs)) {
+    const [a, b] = key.split("-"), A = toS(pos(a)), B = toS(pos(b));
+    const toBoard = a === "R";
+    let stroke = colourOf(b);
+    if (!toBoard) {
+      stroke = ctx.createLinearGradient(...A, ...B);
+      stroke.addColorStop(0, colourOf(a));
+      stroke.addColorStop(1, colourOf(b));
+    }
+    ctx.save();
+    ctx.strokeStyle = stroke;
+    ctx.lineCap = "round";
+    ctx.globalAlpha = 0.22 + 0.78 * m;
+    ctx.lineWidth = 2.0 + 7 * m;
+    ctx.shadowColor = toBoard ? colourOf(b) : "#00e5ff";
+    ctx.shadowBlur = 8 * m;
+    if (!toBoard) ctx.setLineDash([4, 8]);
+    ctx.beginPath();
+    ctx.moveTo(...A);
+    ctx.lineTo(...B);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Travelling packets
+    ctx.globalAlpha = 0.85;
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = toBoard ? colourOf(b) : "#00e5ff";
+    for (let i = 0; i < 3; i++) {
+      const f = ((now / 1500) - i / 3) % 1, g = (f + 1) % 1;
+      ctx.beginPath();
+      ctx.arc(A[0] + (B[0] - A[0]) * g, A[1] + (B[1] - A[1]) * g, toBoard ? 4 : 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // Calibration Spots
+  const spots = { ...((last && last.calib && last.calib.spots) || {}) };
+  pendingSpots.forEach(s => spots[s.label] = s);
+  for (const [l, s] of Object.entries(spots)) {
+    const [x, y] = toS({ u: s.x, v: s.y }), active = recording === l;
+    ctx.strokeStyle = active ? "#ffd319" : "rgba(255, 255, 255, 0.3)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([3, 5]);
+    ctx.beginPath();
+    ctx.arc(x, y, 18, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = active ? "#ffd319" : "#9aa3b2";
+    ctx.font = "600 11px 'JetBrains Mono'";
+    ctx.textAlign = "center";
+    ctx.fillText(s.name || l, x, y + 32);
+  }
+
+  // Detected Subject Ping
+  if (est.show > 0.01 && est.x != null) {
+    ctx.save();
+    ctx.globalAlpha = est.show;
+    const g = ctx.createRadialGradient(est.x, est.y, 0, est.x, est.y, 75);
+    g.addColorStop(0, "rgba(0, 229, 255, 0.4)");
+    g.addColorStop(1, "rgba(0, 229, 255, 0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(est.x, est.y, 75, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#00e5ff";
+    ctx.shadowColor = "#00e5ff";
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.arc(est.x, est.y, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Router + Node Markers
+  const marker = (p, c, label, square) => {
+    const [x, y] = toS(p);
+    ctx.save();
+    ctx.fillStyle = "#14171c";
+    ctx.strokeStyle = c;
+    ctx.lineWidth = 3.0;
+    ctx.shadowColor = c;
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    square ? ctx.roundRect(x - 15, y - 15, 30, 30, 6) : ctx.arc(x, y, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = c;
+    ctx.font = "600 13px Inter";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, x, y + 1);
+    ctx.restore();
+  };
+
+  marker(layout.router, "#e8eaee", "R", true);
+  for (const [id, p] of Object.entries(layout.nodes)) {
+    marker(p, NODE_COLOURS[id], id, false);
+  }
+
+  // Scale bar
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(PW - 40 - S, PH - 20);
+  ctx.lineTo(PW - 40, PH - 20);
+  ctx.stroke();
+  ctx.fillStyle = "#9aa3b2";
+  ctx.font = "500 11px 'JetBrains Mono'";
+  ctx.textAlign = "right";
+  ctx.fillText("1 METER", PW - 40, PH - 26);
+}
+
+function loop(now) {
+  if (est.tx != null) {
+    est.x = est.x == null ? est.tx : est.x + (est.tx - est.x) * 0.12;
+    est.y = est.y == null ? est.ty : est.y + (est.ty - est.y) * 0.12;
+  }
+  est.show += ((est.visible ? 1 : 0) - est.show) * 0.1;
+  draw(now);
+  requestAnimationFrame(loop);
+}
+
+const es = new EventSource("/stream");
+es.onmessage = ev => {
+  last = JSON.parse(ev.data);
+  if (!layout) return;
+
+  for (const [k, d] of Object.entries(last.links || {})) {
+    const ok = d.age != null && d.age < 2, m = ok ? d.motion : 0;
+    if (!ok && motionNow[k] == null) continue;
+    motionBase[k] = motionBase[k] == null ? m : Math.min(m, motionBase[k] + 0.0005);
+    motionNow[k] = Math.max(0, Math.min(1, (m - motionBase[k]) / (motionBase[k] * 1.5 + 0.02)));
+  }
+
+  const e = last.estimate, c = last.calib;
+  if (!c.trained) {
+    $("#where-b").textContent = "--";
+    $("#where-s").textContent = c.counts && Object.keys(c.counts).length ? "RECORD AT LEAST 2 SPOTS" : "NOT CALIBRATED YET";
+    est.visible = false;
+  } else if (!e || (e.status !== "ok" && e.status !== "unsure")) {
+    $("#where-s").textContent = e ? e.status.toUpperCase() : "";
+  } else if (e.status === "unsure") {
+    const guess = e.best === "empty" ? "NOBODY" : ((c.spots[e.best] || {}).name || e.best).toUpperCase();
+    $("#where-b").textContent = "PROBABLE";
+    $("#where-s").textContent = `MAYBE ${guess} · ${Math.round(100 * e.confidence)}% CONFIDENCE`;
+    est.visible = false;
+  } else {
+    const name = e.best === "empty" ? "NOBODY PRESENT" : ((c.spots[e.best] || {}).name || e.best).toUpperCase();
+    let dist = "";
+    if (e.pos) {
+      const pm = toM({ u: e.pos[0], v: e.pos[1] }), rm = toM(layout.router);
+      dist = ` · ≈ ${Math.hypot(pm.X - rm.X, pm.Y - rm.Y).toFixed(1)}M FROM ROUTER`;
+    }
+    $("#where-b").textContent = name;
+    $("#where-s").textContent = `${Math.round(100 * e.confidence)}% SURE${dist}`;
+    est.visible = !!e.pos;
+    if (e.pos) {
+      const [x, y] = toS({ u: e.pos[0], v: e.pos[1] });
+      est.tx = x; est.ty = y;
+    }
+  }
+
+  const live = Object.entries(last.links || {}).filter(([, v]) => v.age != null && v.age < 3 && v.pps >= 3).length;
+  const used = (c.ids || []).length;
+  if (used && live > used) {
+    $("#hint").innerHTML = `<span style="color:var(--amber)">Calibrated with ${used}/${live} links</span>`;
+  }
+  $("#acc").textContent = c.acc == null ? "" : c.acc_kind === "across_rounds" ? `ACC: ${Math.round(100 * c.acc)}%` : `SAME-SESS: ${Math.round(100 * c.acc)}%`;
+  if (mode === "calib" && !recording && JSON.stringify(c.counts) !== renderSpots.lastCounts) {
+    renderSpots.lastCounts = JSON.stringify(c.counts);
+    renderSpots();
+  }
+};
+
+(async () => {
+  setupGeometry(await fetch("/api/config").then(r => r.json()));
+  if (PLAN) plan.src = PLAN.url;
+  const saved = await fetch("/api/layout").then(r => r.json()).catch(() => ({}));
+  layout = saved && saved.router ? saved : JSON.parse(JSON.stringify(DEFAULT_LAYOUT));
+  for (const id of Object.keys(NODE_COLOURS)) {
+    if (!layout.nodes[id]) layout.nodes[id] = DEFAULT_LAYOUT.nodes[id];
+  }
+  fitCanvas();
+  setMode("live");
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
